@@ -5,8 +5,12 @@
 
 import type { TimelineEra } from './timeline.types';
 
-/** Categories of transferable temporal essence. */
-export type TimeEssenceType = 'GROWTH_TIME';
+/** Categories of transferable temporal essence across the 25-level campaign. */
+export type TimeEssenceType =
+  | 'GROWTH_TIME'
+  | 'MECHANICAL_TIME'
+  | 'ENERGY_TIME'
+  | 'TEMPORAL_ESSENCE';
 
 /** Active MVP Chrono Core manipulation actions. */
 export type ChronoActionType = 'EXTRACT_TIME' | 'TRANSFER_TIME';
@@ -58,7 +62,8 @@ export type ChronoActionFailureReason =
   | 'OBJECT_NOT_FOUND'
   | 'OBJECT_NOT_ELIGIBLE'
   | 'INCOMPATIBLE_ESSENCE'
-  | 'WRONG_TIMELINE';
+  | 'WRONG_TIMELINE'
+  | 'TUTORIAL_STEP_BLOCKED';
 
 /** Result returned when a Chrono Core action succeeds. */
 export interface ChronoActionSuccess {
