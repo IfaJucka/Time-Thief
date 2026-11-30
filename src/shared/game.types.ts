@@ -4,17 +4,30 @@
 
 import type { ChronoActionRequest, ChronoActionResult, ChronoCoreState } from './chrono.types';
 import type { GameEvent } from './events.types';
-import type { LevelCompletionInfo, PuzzleState } from './puzzle.types';
+import type { SaveProgressData, WorldProgressState } from './progression.types';
+import type { EndingId, LevelCompletionInfo, PuzzleState } from './puzzle.types';
 import type { TimelineEra, TimelineState } from './timeline.types';
-import type { WorldLayout, WorldObject, WorldObjectId, WorldPosition } from './world.types';
+import type { TutorialState } from './tutorial.types';
+import type {
+  EnergyWellDefinition,
+  WorldId,
+  WorldLayout,
+  WorldObject,
+  WorldObjectId,
+  WorldPosition,
+} from './world.types';
 
 /** High-level UI / session screen states. */
 export type GameScreen =
   | 'MENU'
+  | 'WORLD_SELECT'
+  | 'LEVEL_SELECT'
   | 'CHARACTER_SELECT'
   | 'PLAYING'
   | 'PAUSED'
-  | 'COMPLETED';
+  | 'COMPLETED'
+  | 'WORLD_COMPLETED'
+  | 'ENDING';
 
 /** Playable & showcase character identifiers. */
 export type CharacterId =
@@ -46,9 +59,12 @@ export interface PlayerState {
 /** Complete state of the currently loaded level. */
 export interface LevelState {
   levelId: string;
+  levelNumber: number;
+  worldId: WorldId;
   title: string;
   layout: WorldLayout;
   objects: Record<WorldObjectId, WorldObject>;
+  energyWells: readonly EnergyWellDefinition[];
   puzzle: PuzzleState;
 }
 
@@ -71,6 +87,9 @@ export interface GameSessionState {
   player: PlayerState;
   level: LevelState;
   progress: GameProgress;
+  worldProgress: WorldProgressState;
+  tutorial: TutorialState | null;
+  selectedEnding: EndingId | null;
   eventHistory: readonly GameEvent[];
   completionInfo: LevelCompletionInfo | null;
 }
@@ -97,6 +116,14 @@ export interface GameEnginePort {
   ): LogicStepResult<ChronoActionResult>;
   inspectObject(targetObjectId: WorldObjectId | null): LogicStepResult;
   focusObject(targetObjectId: WorldObjectId | null): LogicStepResult;
+  activateAnchor(targetObjectId: WorldObjectId): LogicStepResult;
+  collectEnergyWell(energyWellId: string): LogicStepResult;
+  advanceTutorialStep(): LogicStepResult;
+  skipTutorial(): LogicStepResult;
+  replayTutorial(): LogicStepResult;
+  selectEnding(endingId: EndingId): LogicStepResult;
+  exportSaveData(): SaveProgressData;
+  loadSaveData(saveData: SaveProgressData): LogicStepResult;
   updatePlayerState(
     position: WorldPosition,
     rotationY: number,

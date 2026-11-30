@@ -5,11 +5,19 @@
 
 import type {
   ChronoActionEvent,
+  ChronoFragmentCollectedEvent,
+  EndingSelectedEvent,
+  EnergyWellCollectedEvent,
   GameEvent,
   GameSessionState,
   ObjectStateChangedEvent,
   PuzzleCompletedEvent,
   TimelineChangedEvent,
+  TutorialCompletedEvent,
+  TutorialSkippedEvent,
+  TutorialStepCompletedEvent,
+  TutorialStepStartedEvent,
+  WorldUnlockedEvent,
 } from '../shared';
 import type { BridgeError, IGameBridge, Unsubscribe } from './bridge.types';
 
@@ -19,6 +27,29 @@ export interface UIHudEventSink {
   onTimelineChanged?: (event: TimelineChangedEvent, state: GameSessionState) => void;
   onChronoAction?: (event: ChronoActionEvent, state: GameSessionState) => void;
   onPuzzleCompleted?: (event: PuzzleCompletedEvent, state: GameSessionState) => void;
+  onTutorialStepStarted?: (
+    event: TutorialStepStartedEvent,
+    state: GameSessionState,
+  ) => void;
+  onTutorialStepCompleted?: (
+    event: TutorialStepCompletedEvent,
+    state: GameSessionState,
+  ) => void;
+  onTutorialSkipped?: (event: TutorialSkippedEvent, state: GameSessionState) => void;
+  onTutorialCompleted?: (
+    event: TutorialCompletedEvent,
+    state: GameSessionState,
+  ) => void;
+  onEnergyWellCollected?: (
+    event: EnergyWellCollectedEvent,
+    state: GameSessionState,
+  ) => void;
+  onWorldUnlocked?: (event: WorldUnlockedEvent, state: GameSessionState) => void;
+  onChronoFragmentCollected?: (
+    event: ChronoFragmentCollectedEvent,
+    state: GameSessionState,
+  ) => void;
+  onEndingSelected?: (event: EndingSelectedEvent, state: GameSessionState) => void;
   onError?: (error: BridgeError) => void;
 }
 
@@ -32,6 +63,20 @@ export interface World3DEventSink {
   ) => void;
   onChronoAction?: (event: ChronoActionEvent, state: GameSessionState) => void;
   onPuzzleCompleted?: (event: PuzzleCompletedEvent, state: GameSessionState) => void;
+  onTutorialStepStarted?: (
+    event: TutorialStepStartedEvent,
+    state: GameSessionState,
+  ) => void;
+  onTutorialSkipped?: (event: TutorialSkippedEvent, state: GameSessionState) => void;
+  onTutorialCompleted?: (
+    event: TutorialCompletedEvent,
+    state: GameSessionState,
+  ) => void;
+  onEnergyWellCollected?: (
+    event: EnergyWellCollectedEvent,
+    state: GameSessionState,
+  ) => void;
+  onEndingSelected?: (event: EndingSelectedEvent, state: GameSessionState) => void;
 }
 
 /** Generic sink for other game systems (e.g., audio SFX, telemetry, or post-MVP cloud sync). */
@@ -48,6 +93,29 @@ interface DomainEventHandlers {
   ) => void;
   onChronoAction?: (event: ChronoActionEvent, state: GameSessionState) => void;
   onPuzzleCompleted?: (event: PuzzleCompletedEvent, state: GameSessionState) => void;
+  onTutorialStepStarted?: (
+    event: TutorialStepStartedEvent,
+    state: GameSessionState,
+  ) => void;
+  onTutorialStepCompleted?: (
+    event: TutorialStepCompletedEvent,
+    state: GameSessionState,
+  ) => void;
+  onTutorialSkipped?: (event: TutorialSkippedEvent, state: GameSessionState) => void;
+  onTutorialCompleted?: (
+    event: TutorialCompletedEvent,
+    state: GameSessionState,
+  ) => void;
+  onEnergyWellCollected?: (
+    event: EnergyWellCollectedEvent,
+    state: GameSessionState,
+  ) => void;
+  onWorldUnlocked?: (event: WorldUnlockedEvent, state: GameSessionState) => void;
+  onChronoFragmentCollected?: (
+    event: ChronoFragmentCollectedEvent,
+    state: GameSessionState,
+  ) => void;
+  onEndingSelected?: (event: EndingSelectedEvent, state: GameSessionState) => void;
 }
 
 function dispatchDomainEvent(
@@ -67,6 +135,30 @@ function dispatchDomainEvent(
       break;
     case 'PUZZLE_COMPLETED':
       handlers.onPuzzleCompleted?.(event, state);
+      break;
+    case 'TUTORIAL_STEP_STARTED':
+      handlers.onTutorialStepStarted?.(event, state);
+      break;
+    case 'TUTORIAL_STEP_COMPLETED':
+      handlers.onTutorialStepCompleted?.(event, state);
+      break;
+    case 'TUTORIAL_SKIPPED':
+      handlers.onTutorialSkipped?.(event, state);
+      break;
+    case 'TUTORIAL_COMPLETED':
+      handlers.onTutorialCompleted?.(event, state);
+      break;
+    case 'ENERGY_WELL_COLLECTED':
+      handlers.onEnergyWellCollected?.(event, state);
+      break;
+    case 'WORLD_UNLOCKED':
+      handlers.onWorldUnlocked?.(event, state);
+      break;
+    case 'CHRONO_FRAGMENT_COLLECTED':
+      handlers.onChronoFragmentCollected?.(event, state);
+      break;
+    case 'ENDING_SELECTED':
+      handlers.onEndingSelected?.(event, state);
       break;
   }
 }

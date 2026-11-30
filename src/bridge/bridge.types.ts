@@ -9,10 +9,12 @@ import type {
   CharacterId,
   ChronoActionRequest,
   ChronoActionResult,
+  EndingId,
   GameEnginePort,
   GameEvent,
   GameSessionState,
   LevelCompletionInfo,
+  SaveProgressData,
   TimelineEra,
   WorldObjectId,
   WorldPosition,
@@ -79,6 +81,45 @@ export interface SetPausedCommand {
   paused: boolean;
 }
 
+/** Explicit player interaction with a level Chrono Anchor. */
+export interface ActivateAnchorCommand {
+  type: 'ACTIVATE_ANCHOR';
+  targetObjectId: WorldObjectId;
+}
+
+/** Request to collect a +50 Chrono Energy well pickup. */
+export interface CollectEnergyWellCommand {
+  type: 'COLLECT_ENERGY_WELL';
+  energyWellId: string;
+}
+
+/** Advances the active Level 1 tutorial step (e.g., Continue button or guided arrival). */
+export interface AdvanceTutorialCommand {
+  type: 'ADVANCE_TUTORIAL';
+}
+
+/** Skips the Level 1 guided tutorial when permitted. */
+export interface SkipTutorialCommand {
+  type: 'SKIP_TUTORIAL';
+}
+
+/** Replays the Level 1 guided tutorial from Step 1. */
+export interface ReplayTutorialCommand {
+  type: 'REPLAY_TUTORIAL';
+}
+
+/** Selects one of the three endings in Level 25 (The Last Second). */
+export interface SelectEndingCommand {
+  type: 'SELECT_ENDING';
+  endingId: EndingId;
+}
+
+/** Loads previously persisted SaveProgressData into the pure logic engine. */
+export interface LoadSaveDataCommand {
+  type: 'LOAD_SAVE_DATA';
+  saveData: SaveProgressData;
+}
+
 /** Discriminated union of all commands accepted by GameBridge. */
 export type BridgeCommand =
   | StartLevelCommand
@@ -89,7 +130,14 @@ export type BridgeCommand =
   | InspectObjectCommand
   | FocusObjectCommand
   | UpdatePlayerPositionCommand
-  | SetPausedCommand;
+  | SetPausedCommand
+  | ActivateAnchorCommand
+  | CollectEnergyWellCommand
+  | AdvanceTutorialCommand
+  | SkipTutorialCommand
+  | ReplayTutorialCommand
+  | SelectEndingCommand
+  | LoadSaveDataCommand;
 
 /** Standardized bridge error codes. */
 export type BridgeErrorCode =
@@ -168,6 +216,14 @@ export interface IGameBridge {
   requestChronoAction(
     request: ChronoActionRequest,
   ): BridgeCommandResponse<ChronoActionResult>;
+  activateAnchor(targetObjectId: WorldObjectId): BridgeCommandResponse;
+  collectEnergyWell(energyWellId: string): BridgeCommandResponse;
+  advanceTutorial(): BridgeCommandResponse;
+  skipTutorial(): BridgeCommandResponse;
+  replayTutorial(): BridgeCommandResponse;
+  selectEnding(endingId: EndingId): BridgeCommandResponse;
+  exportSaveData(): SaveProgressData | null;
+  loadSaveData(saveData: SaveProgressData): BridgeCommandResponse;
   dispatchCommand(command: BridgeCommand): BridgeCommandResponse;
   subscribeToState(listener: GameStateListener): Unsubscribe;
   subscribeToEvents(listener: GameEventListener): Unsubscribe;

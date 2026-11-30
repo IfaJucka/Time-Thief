@@ -135,7 +135,7 @@ Member A builds responsive **DARK CHRONO** React screens driven strictly by `UIG
 ### 4.2 3D Game Implementation Blueprint (`src/game3d/` — Member B) *(Phase 1 Canvas IMPLEMENTED; Gameplay PLANNED)*
 Member B builds the R3F 3D systems consuming `World3DEventSink` and dispatching via `GameBridge`:
 1. **Third-Person Player Controller (`player/PlayerController.tsx`):** Camera-relative `WASD`/Arrow locomotion, smooth mesh rotation, terrain/bridge collision handling, `~10 Hz` throttled `UPDATE_PLAYER_POSITION` dispatches, logic-resolved safe spawn application on `TIMELINE_CHANGED`, and **Guided Movement Mode** (follows waypoint path across the Step 7 root bridge on tutorial trigger).
-2. **Camera System (`camera/ThirdPersonCamera.tsx`):** Smooth damped follow camera with yaw orbit, `Raycaster` terrain obstruction pull-in, and **Tutorial Focus Override** (smoothly frames `TutorialState.cameraFocusTarget` such as the Mature Tree, Seed, Giant Roots, or Chrono Anchor).
+2. **Camera System (`camera/ThirdPersonCamera.tsx`):** Smooth damped follow camera with yaw orbit, `Raycaster` terrain obstruction pull-in, and **Tutorial Focus Override** (smoothly frames `TutorialState.cameraFocusPosition` such as the Mature Tree, Seed, Giant Roots, or Chrono Anchor).
 3. **Five World Environments × Three Era Variants (`environment/`):** `EnvironmentManager` loads one of the 5 themed world kits (`LostKingdom`, `FallenCity`, `SunkenEra`, `FutureCollapse`, `TimelessVoid`) and applies `PAST` / `PRESENT` / `FUTURE` lighting, fog, sky, and reusable props over shared world coordinates.
 4. **Interactive Object & Chrono Anchor System (`objects/`, `systems/InteractionSystem.ts`):** Proximity radius (`DEFAULT_INTERACTION_RADIUS`), **Chrono Cyan** (`#42D9D0`) highlight ring (amplified during active tutorial targets), keyboard `E` (Extract Time) / `F` (Transfer Time) + explicit `'chrono-anchor'` interaction, and swappable `GLTF/GLB` wrappers over low-poly placeholders.
 5. **VFX & Transitions (`systems/`):** Subtle era-transition pulse on `TIMELINE_CHANGED`, Chrono Cyan particle stream on `CHRONO_ACTION`, and Chrono Fragment / Anchor completion glow.
@@ -151,13 +151,24 @@ Member C builds 100% pure TypeScript modules (importing ONLY from `src/shared/`)
 
 ---
 
-## 5. Planned Shared Contract Extensions (`src/shared/` — Pending Phase 2 Lead Approval)
+## 5. Implemented Shared Contracts & Bridge Reference (`P2.1 Complete`)
 
-> **Status Notice:** Existing `src/shared/` contracts (`timeline.types.ts`, `chrono.types.ts`, `world.types.ts`, `puzzle.types.ts`, `events.types.ts`, `game.types.ts`, `constants.ts`) are **IMPLEMENTED** and remain untouched in this documentation update. As Phases 2–4 begin, the Project Lead will review and approve clean additive extensions in `src/shared/` for:
-> - `WorldId` (`1..5`), `WorldDefinition`, `LevelDefinition`, `CausalRule` (data-driven 25-level registry)
-> - `TutorialStepId` (`1..9`), `TutorialState` (for `ChronoGuidePanel` and `TutorialCameraDirector`)
-> - `LevelProgressRecord`, `WorldProgressState`, `SaveProgressData` (for progression & save/load)
-> - `ActivateAnchorCommand` / `SelectEndingCommand` (if separated from `InspectObjectCommand` for Level 25 endings and Chrono Anchor interactions)
+> **Status Notice:** All baseline and `P2.1` contracts in `src/shared/` and `src/bridge/` are **IMPLEMENTED** and verified via `npm run typecheck`, `npm run build`, and `npm test`.
+
+### Newly Added `src/shared/` Contracts
+- **`src/shared/constants.ts`:** Campaign constants (`TOTAL_WORLDS = 5`, `LEVELS_PER_WORLD = 5`, `TOTAL_LEVELS = 25`, `CHRONO_ENERGY_WELL_RECHARGE = 50`, `TUTORIAL_TOTAL_STEPS = 9`, `SAVE_SCHEMA_VERSION = 1`, `WORLD_IDS`, `CHRONO_FRAGMENT_IDS`, `ENDING_IDS`, and `DARK_CHRONO_COLORS.WORLD_ACCENTS`).
+- **`src/shared/world.types.ts`:** `WorldId`, `WorldNumber`, `ChronoFragmentId`, `EnergyWellDefinition`, `CausalRule`, `WorldTheme`, and `WorldDefinition`.
+- **`src/shared/puzzle.types.ts`:** `StarRating` (`0..3`), `EndingId`, `EndingOption`, `LevelDifficulty`, `LevelCompletionCondition`, `LevelCollectibleDefinition`, `LevelReward`, `LevelTutorialConfig`, and `LevelDefinition`.
+- **`src/shared/tutorial.types.ts`:** `TutorialStepNumber` (`1..9`), `TutorialStepId`, `TutorialStatus`, `TutorialUIHighlightTarget`, `TutorialRequiredAction`, `TutorialExpectedEvent`, `TutorialStepDefinition`, and `TutorialState`.
+- **`src/shared/progression.types.ts`:** `LevelUnlockStatus`, `WorldUnlockStatus`, `LevelProgressRecord`, `SingleWorldProgress`, `WorldProgressState`, `GameSettingsData`, `SaveProgressData`, and `SaveValidationResult`.
+- **`src/shared/events.types.ts`:** Extends `GameEvent` with `TUTORIAL_STEP_STARTED`, `TUTORIAL_STEP_COMPLETED`, `TUTORIAL_SKIPPED`, `TUTORIAL_COMPLETED`, `ENERGY_WELL_COLLECTED`, `WORLD_UNLOCKED`, `CHRONO_FRAGMENT_COLLECTED`, and `ENDING_SELECTED`.
+- **`src/shared/game.types.ts`:** Expands `GameScreen`, `LevelState`, `GameSessionState` (`worldProgress`, `tutorial`, `selectedEnding`), and `GameEnginePort` (`activateAnchor`, `collectEnergyWell`, `advanceTutorialStep`, `skipTutorial`, `replayTutorial`, `selectEnding`, `exportSaveData`, `loadSaveData`).
+
+### Bridge Commands & Member Integration Guide (`src/bridge/`)
+- **Commands (`BridgeCommand`):** `START_LEVEL`, `RESTART_LEVEL`, `SWITCH_TIMELINE`, `EXTRACT_TIME`, `TRANSFER_TIME`, `INSPECT_OBJECT`, `FOCUS_OBJECT`, `UPDATE_PLAYER_POSITION`, `SET_PAUSED`, `ACTIVATE_ANCHOR`, `COLLECT_ENERGY_WELL`, `ADVANCE_TUTORIAL`, `SKIP_TUTORIAL`, `REPLAY_TUTORIAL`, `SELECT_ENDING`, `LOAD_SAVE_DATA`.
+- **Member A (`src/ui/`):** Drive screens, HUD, tutorial highlights, ending selection, and local `localStorage` save/load strictly through `UIGameAdapter` (`createUIGameAdapter`) and `bindUIEventSink` (`UIHudEventSink`).
+- **Member B (`src/game3d/`):** Consume `GameSessionState` and `World3DEventSink` (`bindWorld3DEventSink`) for era visuals, object state updates, tutorial camera focus (`tutorial.cameraFocusPosition`), and energy well/ending interactions; dispatch `FOCUS_OBJECT`, `UPDATE_PLAYER_POSITION` (`~10 Hz`), `EXTRACT_TIME` (`E`), `TRANSFER_TIME` (`F`), `COLLECT_ENERGY_WELL`, and `ACTIVATE_ANCHOR`.
+- **Member C (`src/logic/`):** Implement `GameEnginePort` importing **only** from `src/shared/` (zero `src/bridge/`, React, Three.js, or DOM imports), emitting `GameEvent`s and returning `LogicStepResult` snapshots.
 
 ---
 
@@ -180,11 +191,11 @@ Time-Thief/
 ├── src/
 │   ├── main.tsx               # React entry (IMPLEMENTED)
 │   ├── App.tsx                # Thin composition shell (IMPLEMENTED)
-│   ├── shared/                # Project Lead: Single source of truth (IMPLEMENTED)
-│   ├── bridge/                # Project Lead: Single GameBridge + adapters (IMPLEMENTED)
+│   ├── shared/                # Project Lead: Single source of truth (IMPLEMENTED — 9 files + index.ts)
+│   ├── bridge/                # Project Lead: Single GameBridge + adapters (IMPLEMENTED — 5 files)
 │   ├── ui/                    # Member A: React screens, HUD, tutorial UI, styles (Phase 1 preview IMPLEMENTED)
 │   ├── backend/               # Member A: Optional future Supabase integration (FUTURE)
 │   ├── game3d/                # Member B: R3F Canvas, player, camera, 5 worlds (Phase 1 Canvas IMPLEMENTED)
 │   └── logic/                 # Member C: Pure TypeScript engine (PLANNED)
-└── tests/logic/               # Member C: Vitest pure-logic unit tests (Baseline IMPLEMENTED)
+└── tests/logic/               # Member C: Vitest pure-logic unit tests (Baseline & P2.1 contract tests IMPLEMENTED)
 ```

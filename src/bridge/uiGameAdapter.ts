@@ -7,7 +7,9 @@ import { MVP_LEVEL_ID } from '../shared';
 import type {
   CharacterId,
   ChronoActionResult,
+  EndingId,
   GameSessionState,
+  SaveProgressData,
   TimelineEra,
   WorldObjectId,
 } from '../shared';
@@ -34,6 +36,14 @@ export interface UIGameAdapter {
     era?: TimelineEra,
   ): BridgeCommandResponse<ChronoActionResult>;
   inspectObject(targetObjectId: WorldObjectId | null): BridgeCommandResponse;
+  activateAnchor(targetObjectId: WorldObjectId): BridgeCommandResponse;
+  collectEnergyWell(energyWellId: string): BridgeCommandResponse;
+  advanceTutorial(): BridgeCommandResponse;
+  skipTutorial(): BridgeCommandResponse;
+  replayTutorial(): BridgeCommandResponse;
+  selectEnding(endingId: EndingId): BridgeCommandResponse;
+  exportSaveData(): SaveProgressData | null;
+  loadSaveData(saveData: SaveProgressData): BridgeCommandResponse;
   setPaused(paused: boolean): BridgeCommandResponse;
   getSessionState(): GameSessionState | null;
   subscribeToState(listener: GameStateListener): Unsubscribe;
@@ -94,6 +104,38 @@ export function createUIGameAdapter(bridge: IGameBridge): UIGameAdapter {
         type: 'INSPECT_OBJECT',
         targetObjectId,
       });
+    },
+
+    activateAnchor(targetObjectId) {
+      return bridge.activateAnchor(targetObjectId);
+    },
+
+    collectEnergyWell(energyWellId) {
+      return bridge.collectEnergyWell(energyWellId);
+    },
+
+    advanceTutorial() {
+      return bridge.advanceTutorial();
+    },
+
+    skipTutorial() {
+      return bridge.skipTutorial();
+    },
+
+    replayTutorial() {
+      return bridge.replayTutorial();
+    },
+
+    selectEnding(endingId) {
+      return bridge.selectEnding(endingId);
+    },
+
+    exportSaveData() {
+      return bridge.exportSaveData();
+    },
+
+    loadSaveData(saveData) {
+      return bridge.loadSaveData(saveData);
     },
 
     setPaused(paused) {

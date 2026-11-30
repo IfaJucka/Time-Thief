@@ -12,11 +12,14 @@ import type {
   CharacterId,
   ChronoActionRequest,
   ChronoActionResult,
+  EndingId,
   GameEnginePort,
   GameEvent,
   GameSessionState,
   LogicStepResult,
+  SaveProgressData,
   TimelineEra,
+  WorldObjectId,
 } from '../shared';
 import type {
   BridgeCommand,
@@ -89,6 +92,58 @@ export class GameBridge implements IGameBridge {
     );
   }
 
+  /** Explicitly activates a level Chrono Anchor to validate completion. */
+  activateAnchor(targetObjectId: WorldObjectId): BridgeCommandResponse {
+    return this.dispatchCommand({
+      type: 'ACTIVATE_ANCHOR',
+      targetObjectId,
+    });
+  }
+
+  /** Collects a +50 Chrono Energy well pickup in the active era. */
+  collectEnergyWell(energyWellId: string): BridgeCommandResponse {
+    return this.dispatchCommand({
+      type: 'COLLECT_ENERGY_WELL',
+      energyWellId,
+    });
+  }
+
+  /** Advances the Level 1 guided tutorial (e.g., Continue or guided arrival). */
+  advanceTutorial(): BridgeCommandResponse {
+    return this.dispatchCommand({ type: 'ADVANCE_TUTORIAL' });
+  }
+
+  /** Skips the Level 1 guided tutorial when allowed. */
+  skipTutorial(): BridgeCommandResponse {
+    return this.dispatchCommand({ type: 'SKIP_TUTORIAL' });
+  }
+
+  /** Resets and replays the Level 1 guided tutorial from Step 1. */
+  replayTutorial(): BridgeCommandResponse {
+    return this.dispatchCommand({ type: 'REPLAY_TUTORIAL' });
+  }
+
+  /** Records the player's selected ending in Level 25 (The Last Second). */
+  selectEnding(endingId: EndingId): BridgeCommandResponse {
+    return this.dispatchCommand({
+      type: 'SELECT_ENDING',
+      endingId,
+    });
+  }
+
+  /** Exports serializable SaveProgressData from the attached logic engine, or null if unready. */
+  exportSaveData(): SaveProgressData | null {
+    return this.logicEngine ? this.logicEngine.exportSaveData() : null;
+  }
+
+  /** Restores SaveProgressData into the attached logic engine. */
+  loadSaveData(saveData: SaveProgressData): BridgeCommandResponse {
+    return this.dispatchCommand({
+      type: 'LOAD_SAVE_DATA',
+      saveData,
+    });
+  }
+
   /** Uniform typed command dispatcher used by UI and 3D adapters. */
   dispatchCommand(command: BridgeCommand): BridgeCommandResponse {
     switch (command.type) {
@@ -145,6 +200,34 @@ export class GameBridge implements IGameBridge {
       case 'SET_PAUSED':
         return this.executeWithLogic(command.type, (port) =>
           port.setPaused(command.paused),
+        );
+      case 'ACTIVATE_ANCHOR':
+        return this.executeWithLogic(command.type, (port) =>
+          port.activateAnchor(command.targetObjectId),
+        );
+      case 'COLLECT_ENERGY_WELL':
+        return this.executeWithLogic(command.type, (port) =>
+          port.collectEnergyWell(command.energyWellId),
+        );
+      case 'ADVANCE_TUTORIAL':
+        return this.executeWithLogic(command.type, (port) =>
+          port.advanceTutorialStep(),
+        );
+      case 'SKIP_TUTORIAL':
+        return this.executeWithLogic(command.type, (port) =>
+          port.skipTutorial(),
+        );
+      case 'REPLAY_TUTORIAL':
+        return this.executeWithLogic(command.type, (port) =>
+          port.replayTutorial(),
+        );
+      case 'SELECT_ENDING':
+        return this.executeWithLogic(command.type, (port) =>
+          port.selectEnding(command.endingId),
+        );
+      case 'LOAD_SAVE_DATA':
+        return this.executeWithLogic(command.type, (port) =>
+          port.loadSaveData(command.saveData),
         );
     }
   }

@@ -13,6 +13,25 @@ export interface WorldPosition {
   z: number;
 }
 
+/** Identifiers for the five TIME THIEF worlds. */
+export type WorldId =
+  | 'world-1'
+  | 'world-2'
+  | 'world-3'
+  | 'world-4'
+  | 'world-5';
+
+/** Sequential 1-based world number. */
+export type WorldNumber = 1 | 2 | 3 | 4 | 5;
+
+/** Chrono Fragment awarded when all 5 levels of a world are completed. */
+export type ChronoFragmentId =
+  | 'fragment-1'
+  | 'fragment-2'
+  | 'fragment-3'
+  | 'fragment-4'
+  | 'fragment-5';
+
 /** Unique identifier for any interactive or environmental object in a level. */
 export type WorldObjectId = string;
 
@@ -29,6 +48,10 @@ export type WorldObjectType =
   | 'SEED'
   | 'BRIDGE'
   | 'CHRONO_ANCHOR'
+  | 'ENERGY_WELL'
+  | 'MECHANISM'
+  | 'PLATFORM'
+  | 'ENDING_PEDESTAL'
   | 'RIVER'
   | 'LANDMARK';
 
@@ -98,4 +121,53 @@ export interface WorldLayout {
   riverCenterX: number;
   riverWidth: number;
   landmarks: readonly WorldLandmark[];
+}
+
+/** Placement and runtime availability of a +50 Chrono Energy pickup in a level. */
+export interface EnergyWellDefinition {
+  id: string;
+  era: TimelineEra;
+  position: WorldPosition;
+  rechargeAmount: number;
+  consumed: boolean;
+  unlockRequirementObjectiveId?: string;
+}
+
+/** Declarative rule propagating an object state change across eras or objects. */
+export interface CausalRule {
+  id: string;
+  triggerObjectId: WorldObjectId;
+  triggerEra: TimelineEra;
+  requiredStateKey: string;
+  targetObjectId: WorldObjectId;
+  targetEra: TimelineEra;
+  nextStateKey: string;
+  summary: string;
+}
+
+/** Visual and lighting theme metadata for one of the five worlds. */
+export interface WorldTheme {
+  primaryAccent: string;
+  secondaryAccent: string;
+  lightingMood: string;
+}
+
+/** Static campaign definition for one of the five TIME THIEF worlds. */
+export interface WorldDefinition {
+  id: WorldId;
+  worldNumber: WorldNumber;
+  name: string;
+  description: string;
+  theme: WorldTheme;
+  previewAsset: string;
+  levelIds: readonly [string, string, string, string, string];
+  unlockRequirement: {
+    requiredWorldId: WorldId | null;
+    requiredCompletedLevelCount: number;
+  };
+  completionRequirement: {
+    requiredLevelIds: readonly [string, string, string, string, string];
+  };
+  chronoFragmentId: ChronoFragmentId;
+  chronoFragmentName: string;
 }
