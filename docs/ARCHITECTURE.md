@@ -1,28 +1,27 @@
 # System Architecture — TIME THIEF
 
-**Status:** **Phase 1 Implemented / Phase 2 Ready** *(Vite + React + TypeScript + Three.js/R3F scaffold, baseline `GameCanvas`, `src/shared/`, and `src/bridge/` are **IMPLEMENTED**; Phase 2–4 gameplay modules are **PLANNED**; Phase 5 cloud/campaign features are **FUTURE**.)*
+**Status:** **Phase 1 Implemented · Master Blueprint Updated for 5 Worlds / 25 Levels & Guided Tutorial**
+*(Vite + React + TypeScript + Three.js/R3F + Vitest scaffold, baseline `<GameCanvas />`, `src/shared/`, and `src/bridge/` are **IMPLEMENTED**. Core gameplay systems, tutorial, 25 levels, and full UI screens are **PLANNED**; Supabase cloud features and extended abilities are **FUTURE**.)*
 
 ---
 
 ## 1. Architectural Overview
 
-**TIME THIEF** is a browser-based, **stylized low-poly 3D, third-person time-travel puzzle adventure** using a **strict three-layer decoupled client architecture** so three developers can work in parallel without merge conflicts or tight coupling:
+**TIME THIEF** is a browser-based, **stylized low-poly 3D, third-person time-travel puzzle adventure** structured around a **strict three-layer decoupled client architecture** across **5 worlds, 25 levels, and 3 timelines per world** (`1920`, `2026`, `2126`):
 
-1. **Presentation & Backend Layer (`src/ui/` & `src/backend/` — Member A):** React + TypeScript UI screens, menus, HUD, timeline selector, Chrono Energy display, interaction/clue panels, settings, Timeline Impact Report modal, and post-MVP Supabase cloud integration (`src/backend/`).
-2. **3D Engine Layer (`src/game3d/` — Member B):** React Three Fiber (`<Canvas>`), Three.js 3D scenes, `@react-three/drei` helpers, optional `@react-three/rapier` physics/collisions, third-person `PlayerController`, `ThirdPersonCamera`, `EnvironmentManager`, interactive 3D object views (`GLTF/GLB` & low-poly placeholders), and `InteractionSystem`.
-3. **Pure Logic Layer (`src/logic/` & `tests/logic/` — Member C):** Pure TypeScript domain engine implementing `GameEnginePort` (from `src/shared/`) and owning `TimelineManager`, `ChronoCoreSystem`, `ObjectStateEngine`, `PuzzleValidator`, `EventHistory`, `ImpactReportGenerator`, and Vitest unit tests. Must NEVER import from `src/bridge/`, `src/ui/`, `src/game3d/`, React, or Three.js.
-4. **Shared Contracts & Bridge (`src/shared/`, `src/bridge/` — Project Lead):** Single source of truth for TypeScript types, interfaces, `GameEnginePort`, contracts, and constants (`src/shared/`), plus the typed `GameBridge` and adapters (`src/bridge/`) and overall coordination/integration.
+1. **Presentation & Optional Backend Layer (`src/ui/` & `src/backend/` — Member A):** React + TypeScript menus, World/Level Selection, Gameplay HUD, Chrono Guide tutorial overlay, Pause/Settings, Level/World Completion screens, local save/load adapter, and optional post-MVP Supabase cloud services (`src/backend/`).
+2. **3D Engine Layer (`src/game3d/` — Member B):** React Three Fiber (`<Canvas>`), Three.js 3D scenes, `@react-three/drei` helpers, optional `@react-three/rapier` physics, `PlayerController`, `ThirdPersonCamera`, `EnvironmentManager` (5 worlds × 3 era visual variants over shared world layouts), `InteractionSystem`, guided tutorial camera/movement, and VFX.
+3. **Pure Logic Layer (`src/logic/` & `tests/logic/` — Member C):** Pure TypeScript domain engine implementing `GameEnginePort` (from `src/shared/`) and owning `TimelineManager`, `ChronoCoreSystem`, `ObjectStateEngine`, `PuzzleValidator`, `LevelManager`, `WorldProgressionManager`, `TutorialProgressionManager`, `EventHistory`, `ImpactReportGenerator`, and Vitest unit tests.
+4. **Shared Contracts & Bridge (`src/shared/`, `src/bridge/` — Project Lead):** Single source of truth for types, constants, and `GameEnginePort` (`src/shared/`), plus the single `GameBridge` coordinator and adapters (`src/bridge/`).
 
 ### Mandatory Architectural Boundaries
 1. **React UI stays separate from 3D world implementation:** `src/ui/` renders 2D HTML/CSS overlays and never manipulates Three.js meshes, cameras, or physics bodies directly.
-2. **React Three Fiber renders the 3D game inside a `<Canvas>`:** `App.tsx` mounts a thin `<GameCanvas />` host when gameplay is active, keeping 3D components inside `src/game3d/`.
-3. **`src/logic/` remains 100% pure TypeScript:** It MUST NOT import from `src/bridge/`, `src/ui/`, `src/game3d/`, `react`, `react-dom`, `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/rapier`, `window`, or `document`. It depends solely on `src/shared/` (`GameEnginePort`).
-4. **The bridge layer mediates all cross-layer communication:** `src/bridge/` routes user/3D commands to `src/logic/` and broadcasts immutable `GameSessionState` snapshots back to `src/ui/` and `src/game3d/`.
-5. **`src/shared/` is the single source of truth:** Every developer must review relevant contracts in `src/shared/` before implementing their module, reuse existing shared types without creating duplicates, and keep their module compatible with `src/shared/`.
-6. **Contract governance & coordination:** Propose new shared types/interfaces to the Project Lead before implementing; any change to `src/shared/` requires Project Lead review and approval. Multi-module changes must be coordinated across affected developers, and no member may directly modify another member's module without coordination.
-7. **Avoid monolithic components:** Never dump gameplay loop, physics, camera math, and UI into `App.tsx` or a single React component.
-8. **Avoid unnecessary global state or tight coupling:** Use scoped subscriptions to `GameBridge` snapshots rather than bloated global stores.
-9. **Deterministic truth lives in `src/logic/`:** The 3D scene visualizes state snapshots; it never invents or forks puzzle rules.
+2. **React Three Fiber renders the 3D game inside a `<Canvas>`:** `App.tsx` hosts `<GameCanvas />` while keeping 3D systems inside `src/game3d/`.
+3. **`src/logic/` remains 100% pure TypeScript:** It MUST NOT import from `src/bridge/`, `src/ui/`, `src/game3d/`, `react`, `react-dom`, `three`, `@react-three/fiber`, `@react-three/drei`, `@react-three/rapier`, `window`, or `document`. It depends solely on `src/shared/`.
+4. **Single `GameBridge` instance:** Never create duplicate `GameBridge` instances; `src/bridge/` routes all commands and immutable `GameSessionState` snapshots between UI, 3D, and Logic.
+5. **`src/shared/` is the single source of truth:** Reuse existing shared contracts; propose any needed extensions to the Project Lead for approval before editing `src/shared/`.
+6. **Data-driven reuse over hardcoding:** Do not build 25 separate puzzle engines or 15 unrelated 3D world maps. Define worlds, levels, causal rules, and tutorial steps declaratively.
+7. **Avoid monolithic components & circular dependencies:** Keep `App.tsx` thin and maintain strict acyclic imports (`UI → Bridge → Shared ← Logic`, `Game3D → Bridge → Shared`).
 
 ---
 
@@ -31,43 +30,43 @@
 ```mermaid
 flowchart TD
     subgraph UI["Presentation Layer - React (src/ui/ - Member A)"]
-        Screens["MainMenu & CharacterSelect"]
-        HUD["ChronoHUD (Energy, Charge, Timeline Selector)"]
-        Clue["Interaction & Clue Panel"]
-        Report["TimelineImpactReport Modal"]
+        Menus["MainMenu, WorldSelect (5), LevelSelect (5/World)"]
+        HUD["GameplayHUD (Energy, Timeline, Objective, Extract/Transfer)"]
+        GuideUI["ChronoGuide Tutorial Panel"]
+        Modals["Pause, Settings, LevelComplete, WorldComplete"]
     end
 
     subgraph Bridge["Bridge & Contracts (src/bridge/ & src/shared/)"]
-        Shared["src/shared/ (Contracts & GameEnginePort)"]
-        GameBridge["GameBridge (gameBridge.ts)"]
+        Shared["src/shared/ (Contracts, Constants & GameEnginePort)"]
+        GameBridge["GameBridge (Single Coordinator)"]
         Adapters["UIGameAdapter & GameEventAdapter"]
     end
 
     subgraph Game3D["3D World Layer - Three.js / R3F (src/game3d/ - Member B)"]
-        Canvas["R3F Canvas & BrokenBridgeScene"]
-        PlayerCtrl["PlayerController (Movement, Rotation, Input)"]
-        Cam["ThirdPersonCamera (Smooth Follow & Obstruction)"]
-        EnvMgr["EnvironmentManager (1920 / 2026 / 2126 World)"]
-        Interact["InteractionSystem (Proximity & Highlight)"]
-        ObjViews["3D Object Views (GLTF/GLB & Placeholders)"]
+        Canvas["GameCanvas & WorldSceneHost"]
+        PlayerCtrl["PlayerController (WASD + Guided Tutorial Move)"]
+        Cam["ThirdPersonCamera (+ Tutorial Focus Target)"]
+        EnvMgr["EnvironmentManager (5 Worlds x 3 Era Variants)"]
+        Interact["InteractionSystem (Highlight, E/F, Chrono Anchor)"]
     end
 
     subgraph Logic["Pure Game Logic Layer (src/logic/ - Member C)"]
-        TimelineMgr["TimelineManager (1920, 2026, 2126)"]
-        ChronoSys["ChronoCoreSystem (Extract, Transfer, Energy)"]
-        ObjEngine["ObjectStateEngine (Causal Rules)"]
-        Validator["PuzzleValidator"]
+        LevelMgr["LevelManager & WorldProgressionManager"]
+        TutorialMgr["TutorialProgressionManager (9-Step Event-Driven)"]
+        TimelineMgr["TimelineManager & ChronoCoreSystem"]
+        PuzzleEng["ObjectStateEngine & Data-Driven PuzzleValidator"]
         History["EventHistory & ImpactReportGenerator"]
     end
 
-    subgraph FutureCloud["Post-MVP Cloud Layer (FUTURE - src/backend/ - Member A)"]
-        Supa["Supabase (Auth, Cloud Saves, Profiles, Leaderboards)"]
+    subgraph SaveLayer["Persistence (Local MVP -> Optional Supabase FUTURE)"]
+        LocalSave["Save/Load Adapter (localStorage in MVP)"]
+        Supa["src/backend/ Supabase (FUTURE)"]
     end
 
-    Screens --> Adapters
+    Menus --> Adapters
     HUD --> Adapters
-    Clue --> Adapters
-    Report --> Adapters
+    GuideUI --> Adapters
+    Modals --> Adapters
 
     Adapters <--> GameBridge
     GameBridge --> Shared
@@ -75,201 +74,117 @@ flowchart TD
     Logic --> Shared
     Adapters <--> Game3D
 
-    TimelineMgr --> ObjEngine
-    ChronoSys --> ObjEngine
-    ObjEngine --> Validator
-    ChronoSys --> History
-    History --> Validator
+    LevelMgr --> PuzzleEng
+    TutorialMgr --> PuzzleEng
+    TimelineMgr --> PuzzleEng
+    PuzzleEng --> History
 
     Canvas --> PlayerCtrl
     Canvas --> Cam
     Canvas --> EnvMgr
     Canvas --> Interact
-    EnvMgr --> ObjViews
 
-    GameBridge -. "FUTURE Phase 5" .-> Supa
+    Adapters -. "Save/Load Snapshot" .-> LocalSave
+    LocalSave -. "FUTURE Cloud Sync" .-> Supa
 ```
 
 ---
 
-## 3. React, Three.js & React Three Fiber Integration
+## 3. Data-Driven 5-World / 25-Level & Shared World-State Architecture
 
-### 3.1 Canvas Mounting & Overlay Composition
-- `src/App.tsx` manages top-level screen routing (`MENU` | `CHARACTER_SELECT` | `GAMEPLAY` | `IMPACT_REPORT`).
-- During `GAMEPLAY`, React renders a full-viewport container (`#10131C` background) containing:
-  1. `<GameCanvas />` (`src/game3d/scenes/GameCanvas.tsx`): React Three Fiber `<Canvas shadows dpr={[1, 2]}>` rendering the active 3D scene.
-  2. `<GameHUD />` (`src/ui/hud/`): Positioned above the canvas (`position: fixed/absolute`, `pointer-events: none` wrapper with `pointer-events: auto` on interactive HUD widgets).
-- When returning to the Main Menu, unmounting `<GameCanvas />` lets React Three Fiber cleanly dispose WebGL resources.
+### 3.1 Shared Geography & Three Timeline Variants
+- Each of the **5 worlds** defines a reusable base terrain/landmark template (`WorldLayout`) and world-specific color/lighting accents layered atop the **DARK CHRONO** base (`#10131C`, `#171E32`).
+- Every level within a world renders all three eras (`PAST 1920`, `PRESENT 2026`, `FUTURE 2126`) at the **exact same `(x, y, z)` coordinates** while swapping era lighting, materials, structures, foliage, technology, and traversable routes.
+- **No 15 Unrelated Maps:** Member B builds 5 reusable world environment kits with parameterized `timeline: TimelineEra` visual presets (`1920`, `2026`, `2126`), plus level-specific interactive `ObjectView` props.
 
-### 3.2 Physics & Dependency Compatibility Note
-- **Core 3D Stack:** `three`, `@react-three/fiber`, `@react-three/drei`, and optionally `@react-three/rapier` for rigid-body physics and colliders.
-- **Phase 1 Compatibility Check:** Before installing dependencies in Phase 1, the Project Lead must verify React major version compatibility across `react`, `@react-three/fiber`, `@react-three/drei`, and `@react-three/rapier`.
-- **Simple MVP Alternative:** If `@react-three/rapier` introduces bundler/WASM friction or feels overly heavy for a single-level MVP, `PlayerController` can use **deterministic AABB / cylinder-vs-box & river-plane boundary checks** in `src/game3d/systems/` while keeping the exact same interface.
+### 3.2 Reusable Data-Driven Puzzle Engine (`src/logic/`)
+- Instead of 25 custom `if/else` level scripts, levels are declared via reusable `LevelDefinition` data objects:
+  - Initial `WorldObject` definitions with `statesByEra` (`PAST`, `PRESENT`, `FUTURE`)
+  - Declarative `CausalRule[]` entries (`when object X reaches state S in era E → mutate target object Y in era E2`)
+  - Ordered `PuzzleObjective[]` prerequisites (e.g., sequence checks for multi-mechanism levels like Levels 4, 7, 9, 17, 23, 24)
+  - Completion anchor & ending choices (for Level 25)
+- `ObjectStateEngine` and `PuzzleValidator` evaluate any level uniformly from its `LevelDefinition`.
 
----
+### 3.3 Event-Driven Tutorial System (`TutorialProgressionManager`)
+- Level 1 (*The Broken Bridge*) activates `TutorialState` with 9 ordered steps led by **Chrono Guide** (see [`docs/TUTORIAL_FLOW.md`](TUTORIAL_FLOW.md)).
+- Each step defines: `stepIndex` (`1..9`), `message`, `highlightedUIControl`, `highlightedObjectId`, `cameraFocusTarget`, `allowedCommands` (blocking unrelated actions and emitting a gentle correction hint), and `completionTrigger` (`UI_CONTINUE`, `CHRONO_ACTION`, `TIMELINE_CHANGED`, `GUIDED_ARRIVAL`, `PUZZLE_COMPLETED`).
+- Completion persists a `tutorialCompleted` flag so experienced players can **Skip Tutorial** on replay, while Level 2+ automatically switches to standard third-person controls.
 
-## 4. Third-Person Gameplay Architecture (`src/game3d/` & `src/logic/`)
-
-### 4.1 Component Responsibilities
-
-| Component | Module | Core Responsibilities |
-|---|---|---|
-| **`PlayerController`** | `src/game3d/player/` | Reads `WASD`/Arrow keys (plus optional mobile virtual joystick), computes camera-relative XZ movement vector, smoothly rotates the character mesh toward movement direction, throttles `UPDATE_PLAYER_POSITION` to `~10 Hz`, and applies safe positions returned by `src/logic/` on timeline switches. |
-| **`ThirdPersonCamera`** | `src/game3d/camera/` | Smoothly follows the player's world position with damped interpolation (`lerp`), supports gentle yaw orbit (mouse drag or `Q`/`E`), and prevents camera clipping behind cliffs/trees. |
-| **`EnvironmentManager`** | `src/game3d/environment/` | Renders the shared 3D terrain, river, sky/fog, and era-specific lighting (`1920` warm amber, `2026` teal dusk, `2126` violet overgrowth) and toggles era-specific environment props cleanly. |
-| **`InteractionSystem`** | `src/game3d/systems/` | Checks Euclidean distance between player and active 3D interactables each frame; selects the nearest valid target within `interactionRadius` (`3.0` world units), highlights it in **Chrono Cyan** (`#42D9D0`), and dispatches `GameBridge` commands (`E` = Extract Time, `F` = Transfer Time, plus explicit interaction with `'chrono-anchor'` in `FUTURE`). |
-| **`TimelineManager`** | `src/logic/timeline/` | Tracks `activeEra` (`'PAST' | 'PRESENT' | 'FUTURE'`), validates era switches (`0` energy cost in MVP), and determines safe player riverbank coordinates when switching timelines. |
-| **`ChronoCoreSystem`** | `src/logic/chrono/` | Manages `currentEnergy` (`100` max), `heldCharge` (`1` slot in MVP), and executes `EXTRACT_TIME` (`25` Energy) and `TRANSFER_TIME` (`25` Energy); reserves Freeze, Accelerate, and Restore for Post-MVP. |
-| **`ObjectStateEngine`** | `src/logic/puzzle/` | Holds per-object temporal states across all 3 eras and evaluates deterministic causal rules whenever an earlier-era object is modified. |
-| **`PuzzleValidator`** | `src/logic/puzzle/` | Validates level completion when the player explicitly interacts with `'chrono-anchor'` in the `FUTURE` (`2126`) timeline while `'seed-plot'` is in `GIANT_TREE_ROOT_BRIDGE` state. |
-| **`ImpactReportGenerator`** | `src/logic/reports/` | Transforms `EventHistory` and before/after world snapshots into a structured `LevelCompletionInfo` report for the React UI. |
-
-### 4.2 MVP Gameplay Engineering Approaches
-
-1. **Movement & Character Rotation:**
-   - Camera-relative planar movement (`XZ` ground plane, `Y` height sampled from terrain/bridge/root surface).
-   - Character quaternion smoothly slerps toward movement heading (`rotationSpeed * delta`).
-2. **Collision Detection (Maintainable MVP Approach):**
-   - **Option A (Rapier):** Static `RigidBody` colliders for riverbanks, impassable boulders, and era-conditional bridge/root walkable colliders; kinematic character collider for smooth slope/root traversal.
-   - **Option B (Lightweight Custom Colliders — fallback if Rapier is deferred):** Explicit 2D/3D bounding boxes (`Box3`) for obstacles + walkable bridge/root zones toggled directly by `ObjectStateEngine` state (`isWalkableBridge: boolean`).
-   - In both approaches, **walkability truth comes from `src/logic/` object states** so visual bridges and physical colliders never desync.
-3. **Camera Obstruction Handling:**
-   - Cast a lightweight Three.js `Raycaster` from the player's shoulder pivot toward the desired `ThirdPersonCamera` offset.
-   - If environment geometry (cliff, giant trunk) intersects the ray closer than the target distance, pull the camera forward just inside the hit distance (`hitDistance - 0.35`) with smooth damping so the player never disappears behind terrain.
-4. **Interaction Distance, Input & Targeting:**
-   - Each interactive 3D object has a world position and `interactionRadius` (`DEFAULT_INTERACTION_RADIUS = 3`).
-   - `InteractionSystem` finds the closest eligible object in the active timeline, informs `GameBridge` (`FOCUS_OBJECT`), and renders a floating Chrono Cyan ring/indicator in 3D space.
-   - **Shared Command Routing:** Pressing `E` triggers Extract Time and `F` triggers Transfer Time in the 3D scene; React HUD buttons also trigger Extract Time and Transfer Time. Both input paths dispatch the exact same `GameBridge` commands (`EXTRACT_TIME` / `TRANSFER_TIME`).
-5. **Timeline Switching & Safe Positioning:**
-   - All three timelines share **identical world origin `(0, 0, 0)` and landmark coordinates** (riverbank, bridge span, mature tree location, seed/young-tree/giant-tree location, and east-bank Chrono Anchor).
-   - Switching eras (`1`/`2`/`3` or HUD button) routes through `GameBridge` to `TimelineManager`.
-   - **Logic-Authoritative Soft-Lock Prevention:** Pure logic (`src/logic/`) validates the destination era and determines the safe world position (e.g., clamping to `WorldLayout.safeWestBankAnchor` or `safeEastBankAnchor` if the player's `(x, z)` would land over unbridged river water or inside solid geometry), returning the resolved `player.position` in `GameSessionState`. The 3D system (`src/game3d/`) applies that returned position to the player character.
-6. **Player Position Sync & Puzzle Completion:**
-   - `PlayerController` throttles `UPDATE_PLAYER_POSITION` dispatches to approximately `10 Hz` (~`100 ms` intervals) to avoid unnecessary React HUD updates every rendered frame.
-   - Level completion requires the player to **explicitly interact with `'chrono-anchor'` in the `FUTURE` (`2126`) timeline**; `PuzzleValidator` in `src/logic/` validates the win condition and emits `PUZZLE_COMPLETED`.
+### 3.4 World & Level Progression + Save/Load Architecture
+- `WorldProgressionManager` & `LevelManager` enforce unlocking declaratively:
+  - World `1` unlocked initially; World `N` (`2..5`) unlocks when all `5` levels in World `N - 1` have status `'COMPLETED'`.
+  - Within an unlocked world, Level `1` of that world is unlocked; completing Level `k` unlocks Level `k + 1`.
+- Tracked per-level record (`LevelProgressRecord`): `status`, `stars` (`0..3`), `bestRemainingEnergy`, `actionsTaken`, `bestCompletionMs`, `objectivesCompleted`, `collectiblesFound`.
+- Pure TypeScript save/load contracts serialize/deserialize a plain JSON `SaveProgressData` object in `src/logic/`; `src/ui/` or `src/bridge/` persists it to `localStorage` for the offline MVP (and optionally syncs to `src/backend/` Supabase in Future phases).
 
 ---
 
-## 5. Data Flow & State Synchronization
+## 4. Team Implementation Blueprints
 
-```text
-[1. Input] User presses 'E' (Extract) / 'F' (Transfer) in 3D scene OR clicks Extract / Transfer / Timeline button in React HUD
-      │
-      ▼
-[2. Bridge Dispatch] Both inputs use the same GameBridge commands (uiAdapter.transferTime('seed-plot') / bridge.dispatchCommand(...))
-      │
-      ▼
-[3. Pure Logic (src/logic/ implementing GameEnginePort from src/shared/)]
-      ├─ ChronoCoreSystem verifies energy >= 25 and heldCharge.essence === 'GROWTH_TIME'
-      ├─ Deducts 25 Chrono Energy, clears heldCharge
-      ├─ ObjectStateEngine updates 'seed-plot' (PAST: INFUSED → PRESENT: YOUNG_TREE → FUTURE: GIANT_TREE_ROOT_BRIDGE)
-      ├─ EventHistory appends GameEvent (CHRONO_ACTION & OBJECT_STATE_CHANGED)
-      ├─ PuzzleValidator checks win conditions
-      └─ Returns LogicStepResult { state: GameSessionState, events: GameEvent[] }
-      │
-      ▼
-[4. Bridge Broadcast (gameEventAdapter.ts)]
-      ├──► [React UI (src/ui/)] UIHudEventSink updates Energy bar (75/100), clears Charge slot, updates Clue Panel
-      └──► [R3F 3D World (src/game3d/)] World3DEventSink swaps Seed mesh/scale/VFX, updates 2026/2126 colliders & materials
-```
+### 4.1 Frontend Implementation Blueprint (`src/ui/` & `src/backend/` — Member A) *(PLANNED)*
+Member A builds responsive **DARK CHRONO** React screens driven strictly by `UIGameAdapter` and `UIHudEventSink` (zero fake hardcoded numbers):
+1. **Main Menu (`screens/MainMenu.tsx`):** Logo, atmospheric backdrop, **New Game** (starts Level 1 tutorial), **Continue** (loads saved `SaveProgressData`), **Select World**, **Settings**, **Credits**.
+2. **World Selection (`screens/WorldSelect.tsx`):** 5 themed world portals showing world name, environment preview, story blurb, completion `%`, completed count (`X / 5`), locked/unlocked badge, **Enter World** button, and unlock transition animation when a new world unlocks.
+3. **Level Selection (`screens/LevelSelect.tsx`):** 5 level cards per world showing level number, name, preview thumbnail, difficulty badge, locked/unlocked/completed status, and earned stars (`0–3`).
+4. **Gameplay Screen & HUD (`hud/GameHUD.tsx`):** Hosts `<GameCanvas />` beneath interactive HUD panels: `TimelineSwitcher` (`PAST 1920` / `PRESENT 2026` / `FUTURE 2126`), `ChronoEnergyBar` (`0–100` + held charge slot), **Extract Time** [`E`] & **Transfer Time** [`F`] buttons, current objective tracker, proximity interaction prompt, and Pause button.
+5. **Tutorial Instruction System (`hud/ChronoGuidePanel.tsx`):** Displays one Chrono Guide step at a time, progress indicator (`1/9`–`9/9`), gentle correction toast on wrong clicks, dimming mask over unrelated UI, pulse highlight on active control, **Cross Bridge** guided button (Step 7), and **Skip Tutorial** option.
+6. **Pause & Settings (`screens/PauseModal.tsx`, `screens/SettingsModal.tsx`):** Resume, Restart Level, Return to Main Menu; settings for Sound Volume, Music Volume, Graphics Quality, Camera Sensitivity, Control Hints/Bindings, Tutorial Replay toggle, and Accessibility options.
+7. **Completion Screens (`hud/LevelCompletionScreen.tsx`, `screens/WorldCompletionScreen.tsx`):** Shows stars, Chrono Energy remaining, actions performed (`LevelCompletionInfo` / Impact Report), **Next Level** / **Replay**, plus World Completion cinematic, recovered Chrono Fragment reveal, stats, and next-world unlock transition.
+8. **Save/Load & Future Backend (`src/backend/` — FUTURE):** Local `localStorage` persistence wrapper for MVP; optional Supabase auth, cloud saves, and leaderboards in Phase 5+.
 
-### Shared Contracts & Pure Engine Port (`src/shared/` & `src/bridge/` — IMPLEMENTED)
-All cross-module types, constants, and `GameEnginePort` live in `src/shared/` (re-exported via `src/shared/index.ts`), including `GameSessionState`, `TimelineState`, `ChronoCoreState`, `ChronoActionRequest`, `WorldObject`, `EraObjectState`, `PuzzleState`, `GameEvent`, `GameEnginePort`, `LogicStepResult`, and `constants.ts`. `src/logic/` implements `GameEnginePort` directly against `src/shared/` without importing `src/bridge/`, while `src/bridge/` (`gameBridge.ts`, `uiGameAdapter.ts`, `gameEventAdapter.ts`) coordinates React UI (`src/ui/`) and the 3D scene (`src/game3d/`).
+### 4.2 3D Game Implementation Blueprint (`src/game3d/` — Member B) *(Phase 1 Canvas IMPLEMENTED; Gameplay PLANNED)*
+Member B builds the R3F 3D systems consuming `World3DEventSink` and dispatching via `GameBridge`:
+1. **Third-Person Player Controller (`player/PlayerController.tsx`):** Camera-relative `WASD`/Arrow locomotion, smooth mesh rotation, terrain/bridge collision handling, `~10 Hz` throttled `UPDATE_PLAYER_POSITION` dispatches, logic-resolved safe spawn application on `TIMELINE_CHANGED`, and **Guided Movement Mode** (follows waypoint path across the Step 7 root bridge on tutorial trigger).
+2. **Camera System (`camera/ThirdPersonCamera.tsx`):** Smooth damped follow camera with yaw orbit, `Raycaster` terrain obstruction pull-in, and **Tutorial Focus Override** (smoothly frames `TutorialState.cameraFocusTarget` such as the Mature Tree, Seed, Giant Roots, or Chrono Anchor).
+3. **Five World Environments × Three Era Variants (`environment/`):** `EnvironmentManager` loads one of the 5 themed world kits (`LostKingdom`, `FallenCity`, `SunkenEra`, `FutureCollapse`, `TimelessVoid`) and applies `PAST` / `PRESENT` / `FUTURE` lighting, fog, sky, and reusable props over shared world coordinates.
+4. **Interactive Object & Chrono Anchor System (`objects/`, `systems/InteractionSystem.ts`):** Proximity radius (`DEFAULT_INTERACTION_RADIUS`), **Chrono Cyan** (`#42D9D0`) highlight ring (amplified during active tutorial targets), keyboard `E` (Extract Time) / `F` (Transfer Time) + explicit `'chrono-anchor'` interaction, and swappable `GLTF/GLB` wrappers over low-poly placeholders.
+5. **VFX & Transitions (`systems/`):** Subtle era-transition pulse on `TIMELINE_CHANGED`, Chrono Cyan particle stream on `CHRONO_ACTION`, and Chrono Fragment / Anchor completion glow.
 
----
-
-## 6. Asset & Model Replacement Strategy (`GLTF/GLB`)
-
-To prevent art bottlenecks during MVP development:
-1. **Stage 1 — Placeholder Low-Poly Primitives:** Member B builds the playable level using stylized flat-shaded Three.js primitives (`ConeGeometry`, `CylinderGeometry`, `BoxGeometry`, `DodecahedronGeometry`) wrapped inside dedicated `ObjectView` components (`TreeView.tsx`, `BridgeView.tsx`, `SeedPlotView.tsx`, `PlayerMesh.tsx`).
-2. **Stage 2 — Swappable Visual Wrapper Pattern:** Each `ObjectView` accepts `(state, timeline)` props and maps them to either a placeholder primitive group OR a loaded `useGLTF('/assets/models/...')` `.glb` scene.
-3. **Zero Logic Coupling:** Colliders, interaction radii, and `ObjectStateEngine` state keys remain identical when swapping placeholder meshes for finished low-poly `GLB` models.
+### 4.3 Pure Game Logic Implementation Blueprint (`src/logic/` & `tests/logic/` — Member C) *(PLANNED)*
+Member C builds 100% pure TypeScript modules (importing ONLY from `src/shared/`) implementing `GameEnginePort`:
+1. **`TimelineManager` (`logic/timeline/`):** Switches `PAST` / `PRESENT` / `FUTURE` (`0` energy cost), validates era unlocks/constraints, and computes safe destination `player.position` from `WorldLayout` anchors.
+2. **`ChronoCoreSystem` (`logic/chrono/`):** Manages `100` max Chrono Energy, `1` held charge slot, `EXTRACT_TIME` (`25`), `TRANSFER_TIME` (`25`), and energy-well pickups (`+50` in complex levels).
+3. **`ObjectStateEngine` & `PuzzleValidator` (`logic/puzzle/`):** Data-driven engine evaluating declarative `CausalRule[]` across eras, ordered objective sequences, explicit `'chrono-anchor'` completion in `FUTURE` (or ending selection in Level 25), and reset behavior.
+4. **`LevelManager` & `WorldProgressionManager` (`logic/progression/` or `logic/puzzle/`):** Loads `LevelDefinition`s by ID, tracks per-level stats/stars, enforces World `1` → `5` and Level `1` → `5` sequential unlocks, and generates `SaveProgressData`.
+5. **`TutorialProgressionManager` (`logic/tutorial/`):** Event-driven 9-step state machine for Level 1 reacting to `GameEvent`s and rejecting out-of-step actions cleanly.
+6. **`EventHistory` & `ImpactReportGenerator` (`logic/history/`, `logic/reports/`):** Records ordered `GameEvent`s and produces `LevelCompletionInfo` (`TimelineImpactEntry[]`, stars, energy remaining, elapsed time).
 
 ---
 
-## 7. Future Supabase Integration *(FUTURE — Phase 5)*
+## 5. Planned Shared Contract Extensions (`src/shared/` — Pending Phase 2 Lead Approval)
 
-No backend exists or is required for the offline single-player MVP. In **Phase 5**, Member A will implement `src/backend/` (`supabase/`, `services/`, `types/`):
-- **Authentication:** Optional account login for cross-device progress.
-- **Cloud Saves & Profiles:** Sync unlocked worlds, character cosmetics, and best level completions.
-- **Leaderboards & Daily Challenges:** Store verified completion times, remaining Chrono Energy, and Daily Chrono Challenge streaks.
-- Neither `src/game3d/` nor `src/logic/` will call Supabase directly; `GameBridge` or an app-level sync hook triggers cloud sync via `src/backend/` after level completion.
+> **Status Notice:** Existing `src/shared/` contracts (`timeline.types.ts`, `chrono.types.ts`, `world.types.ts`, `puzzle.types.ts`, `events.types.ts`, `game.types.ts`, `constants.ts`) are **IMPLEMENTED** and remain untouched in this documentation update. As Phases 2–4 begin, the Project Lead will review and approve clean additive extensions in `src/shared/` for:
+> - `WorldId` (`1..5`), `WorldDefinition`, `LevelDefinition`, `CausalRule` (data-driven 25-level registry)
+> - `TutorialStepId` (`1..9`), `TutorialState` (for `ChronoGuidePanel` and `TutorialCameraDirector`)
+> - `LevelProgressRecord`, `WorldProgressState`, `SaveProgressData` (for progression & save/load)
+> - `ActivateAnchorCommand` / `SelectEndingCommand` (if separated from `InspectObjectCommand` for Level 25 endings and Chrono Anchor interactions)
 
 ---
 
-## 8. Final Target Folder Structure & Responsibilities *(Phase 1 Scaffold, `src/shared/` & `src/bridge/` IMPLEMENTED)*
+## 6. Finalized MVP Integration Decisions *(Approved)*
+
+1. **Input Ownership (`E` / `F` + React HUD Buttons):** `E` triggers **Extract Time** and `F` triggers **Transfer Time**; React HUD buttons also support both actions (plus guided tutorial buttons in Level 1). All input paths dispatch the exact same `GameBridge` commands.
+2. **Player Position Synchronization (`~10 Hz` Throttled):** `PlayerController` throttles `UPDATE_PLAYER_POSITION` dispatches to `~10 Hz` (~`100 ms`), preventing unnecessary per-frame React HUD re-renders.
+3. **Safe Timeline Switching Authority (Logic Decides, 3D Applies):** Pure logic (`src/logic/`) validates destination timelines and determines safe world coordinates (`GameSessionState.player.position`); `src/game3d/` applies the returned position to the player.
+4. **Puzzle Completion Trigger (Explicit Anchor Interaction):** The player must explicitly interact with `'chrono-anchor'` in the target era (`FUTURE 2126` for Level 1); `PuzzleValidator` in `src/logic/` validates completion and emits `PUZZLE_COMPLETED`.
+
+---
+
+## 7. Current & Target Folder Structure
 
 ```text
 Time-Thief/
-├── index.html                           # Vite HTML entry (IMPLEMENTED)
-├── package.json                         # Dependencies & npm scripts (IMPLEMENTED)
-├── tsconfig.json                        # Strict TypeScript configuration (IMPLEMENTED)
-├── vite.config.ts                       # Vite bundler configuration (IMPLEMENTED)
-├── vitest.config.ts                     # Vitest unit-test configuration (IMPLEMENTED)
-├── public/
-│   └── assets/
-│       ├── models/                      # Member B: Low-poly GLTF/GLB characters, trees, bridges, props
-│       ├── textures/                    # Member B: Stylized low-poly color palettes & ground textures
-│       ├── audio/                       # Member B/A: Ambient era loops & Chrono Core SFX
-│       └── fonts/                       # Member A: DARK CHRONO display/body fonts
+├── application-setup/         # Setup, environment, script & Vercel docs (IMPLEMENTED)
+├── docs/                      # Architecture, Game Design, 25-Level Design, Tutorial, Roadmap
+├── public/assets/             # models/, textures/, audio/, fonts/ (Member B / A)
 ├── src/
-│   ├── main.tsx                         # React DOM entry point (IMPLEMENTED)
-│   ├── App.tsx                          # Thin top-level shell hosting UI + GameCanvas (IMPLEMENTED)
-│   ├── shared/                          # Project Lead: Single source of truth (IMPLEMENTED)
-│   │   ├── constants.ts                 # Timeline constants, MVP energy costs, DARK CHRONO colors
-│   │   ├── timeline.types.ts            # TimelineEra, TimelineState, TimelineTransition
-│   │   ├── chrono.types.ts              # ChronoCoreState, ChronoActionRequest, ChronoActionResult
-│   │   ├── world.types.ts               # WorldObject, EraObjectState, WorldLayout, WorldPosition
-│   │   ├── puzzle.types.ts              # PuzzleStatus, PuzzleState, LevelCompletionInfo
-│   │   ├── events.types.ts              # Discriminated union GameEvent types
-│   │   ├── game.types.ts                # GameSessionState, PlayerState, LevelState, GameEnginePort
-│   │   └── index.ts                     # Barrel re-exports for all shared contracts
-│   ├── bridge/                          # Project Lead: Cross-layer integration bridge (IMPLEMENTED)
-│   │   ├── bridge.types.ts              # BridgeCommand, BridgeCommandResponse, BridgeError, IGameBridge
-│   │   ├── gameBridge.ts                # Central coordinator wiring GameEnginePort to UI & 3D sinks
-│   │   ├── uiGameAdapter.ts             # UIGameAdapter for React screens, HUD, and modals
-│   │   ├── gameEventAdapter.ts          # UIHudEventSink, World3DEventSink, GameSystemEventSink
-│   │   └── index.ts                     # Barrel re-exports for bridge layer
-│   ├── ui/                              # Member A: React UI (2D overlays only — Preview IMPLEMENTED, MVP Screens PLANNED)
-│   │   ├── components/                  # Reusable DARK CHRONO buttons, badges, modals
-│   │   ├── screens/                     # MainMenu, CharacterSelect, SettingsModal, PauseModal
-│   │   ├── hud/                         # PreviewOverlay (IMPLEMENTED); GameHUD, TimelineSwitcher, CluePanel, ImpactReport (PLANNED)
-│   │   └── styles/                      # darkChrono.css (IMPLEMENTED) & responsive layout rules
-│   ├── backend/                         # Member A: Post-MVP Supabase integration (FUTURE)
-│   │   ├── supabase/                    # Supabase client configuration
-│   │   ├── services/                    # Auth, cloud saves, leaderboard services
-│   │   └── types/                       # Backend DTOs and schema mappings
-│   ├── game3d/                          # Member B: Three.js / React Three Fiber 3D World (Phase 1 Canvas IMPLEMENTED, Gameplay PLANNED)
-│   │   ├── scenes/                      # GameCanvas.tsx (IMPLEMENTED), BrokenBridgeScene.tsx (PLANNED)
-│   │   ├── player/                      # PlaceholderPlayer.tsx (IMPLEMENTED), PlayerController.tsx (PLANNED)
-│   │   ├── camera/                      # ThirdPersonCamera.tsx (Baseline IMPLEMENTED, Follow/Obstruction PLANNED)
-│   │   ├── environment/                 # LowPolyEnvironment.tsx (IMPLEMENTED), EnvironmentManager.tsx (PLANNED)
-│   │   ├── objects/                     # Interactive 3D entities (Tree, Bridge, SeedPlot, ChronoAnchor — PLANNED)
-│   │   └── systems/                     # InteractionSystem.ts, CollisionHelpers.ts (PLANNED)
-│   └── logic/                           # Member C: Pure TypeScript (NO React/Three/R3F/Rapier/DOM — PLANNED)
-│       ├── timeline/                    # TimelineManager.ts
-│       ├── chrono/                      # ChronoCoreSystem.ts (Extract, Transfer, Energy rules)
-│       ├── puzzle/                      # ObjectStateEngine.ts, PuzzleValidator.ts, levels/brokenBridge.ts
-│       ├── history/                     # EventHistory.ts
-│       ├── reports/                     # ImpactReportGenerator.ts
-│       └── GameStateManager.ts          # Coordinates pure logic subsystems & emits snapshots
-└── tests/
-    └── logic/                           # Member C: Vitest unit tests (sharedContracts.test.ts IMPLEMENTED, brokenBridge.test.ts PLANNED)
+│   ├── main.tsx               # React entry (IMPLEMENTED)
+│   ├── App.tsx                # Thin composition shell (IMPLEMENTED)
+│   ├── shared/                # Project Lead: Single source of truth (IMPLEMENTED)
+│   ├── bridge/                # Project Lead: Single GameBridge + adapters (IMPLEMENTED)
+│   ├── ui/                    # Member A: React screens, HUD, tutorial UI, styles (Phase 1 preview IMPLEMENTED)
+│   ├── backend/               # Member A: Optional future Supabase integration (FUTURE)
+│   ├── game3d/                # Member B: R3F Canvas, player, camera, 5 worlds (Phase 1 Canvas IMPLEMENTED)
+│   └── logic/                 # Member C: Pure TypeScript engine (PLANNED)
+└── tests/logic/               # Member C: Vitest pure-logic unit tests (Baseline IMPLEMENTED)
 ```
-
----
-
-## 9. Finalized MVP Integration Decisions *(Approved for Phase 2)*
-
-1. **Input Ownership (`E` / `F` + React HUD Buttons):**
-   - `E` triggers **Extract Time** and `F` triggers **Transfer Time** in the 3D scene.
-   - React HUD buttons also support **Extract Time** and **Transfer Time**.
-   - Both input paths dispatch the exact same `GameBridge` commands (`EXTRACT_TIME` and `TRANSFER_TIME`).
-2. **Player Position Synchronization (`~10 Hz` Throttled):**
-   - `PlayerController` throttles `UPDATE_PLAYER_POSITION` dispatches to approximately `10 Hz` (~`100 ms`), avoiding unnecessary React HUD re-renders on every rendered frame.
-3. **Safe Timeline Switching Authority (Logic Decides, 3D Applies):**
-   - Pure game logic (`src/logic/`) validates the destination timeline and determines the safe world position using `WorldLayout` bounds/anchors, returning it in `GameSessionState.player.position`.
-   - The 3D system (`src/game3d/`) applies that returned position to the player character on timeline transitions.
-4. **Puzzle Completion Trigger (Explicit Anchor Interaction in `FUTURE`):**
-   - The player must **explicitly interact with the Chrono Anchor (`'chrono-anchor'`) in the `FUTURE` (`2126`) timeline**.
-   - `PuzzleValidator` in pure game logic (`src/logic/`) validates completion and emits `PUZZLE_COMPLETED`.
