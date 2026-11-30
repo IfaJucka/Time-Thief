@@ -52,4 +52,4 @@ Before writing or editing any code:
 2. **Document Architectural Changes:**
    - If you introduce or modify a shared interface, event contract, state transition rule, or folder convention, update [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (and [`docs/TASKS.md`](docs/TASKS.md) if milestone status changes).
 3. **Keep MVP Scope Tight:**
-   - Do not build Post-MVP / FUTURE features (Worlds 2–5, 50 levels, Supabase, leaderboards) unless specifically instructed for Phase 5.
+   - Do not build later-phase or FUTURE features (Worlds 2–5 / Levels 6–25, Supabase, leaderboards) unless specifically instructed for the active phase in [`docs/TASKS.md`](docs/TASKS.md). Prioritize a polished, event-driven Level 1 (*The Broken Bridge*) and reusable core systems first.
