@@ -12,6 +12,7 @@ import {
 import type { LevelDefinition } from '../../shared';
 import { deepFreeze } from '../common/freeze';
 import type { LevelDataBundle } from '../puzzle/objectStateEngine';
+import { BROKEN_BRIDGE_TUTORIAL_CONFIG } from './brokenBridgeTutorial';
 
 export const BROKEN_BRIDGE_LEVEL: LevelDefinition = deepFreeze({
   id: MVP_LEVEL_ID,
@@ -326,6 +327,7 @@ export const BROKEN_BRIDGE_LEVEL: LevelDefinition = deepFreeze({
     ],
     requiresOrderedObjectives: false,
   },
+  tutorial: BROKEN_BRIDGE_TUTORIAL_CONFIG,
   collectibles: [],
   reward: {
     unlocksNextLevelId: 'forgotten-gate',

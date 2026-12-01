@@ -529,6 +529,67 @@ describe('PuzzleValidator & Level 1 Definition (Module 2)', () => {
     expect(accepted.puzzle.status).toBe('SOLVED');
   });
 
+  it('allows activateAnchor when player distance is exactly equal to interactionRadius and rejects just beyond it', () => {
+    const ctx = createLogicContext({ enforceInteractionRange: true });
+    const oe = new ObjectStateEngine(ctx);
+    const validator = new PuzzleValidator(ctx, ctx.metadata, oe);
+
+    const o1 = oe.applyChronoAction(
+      createInitialObjectsFromLevel(BROKEN_BRIDGE_LEVEL),
+      BROKEN_BRIDGE_BUNDLE,
+      'EXTRACT_TIME',
+      'PAST',
+      'mature-tree',
+    );
+    const o2 = oe.applyChronoAction(
+      o1.objects,
+      BROKEN_BRIDGE_BUNDLE,
+      'TRANSFER_TIME',
+      'PAST',
+      'seed-plot',
+    );
+    const puzzle = validator.createInitialPuzzleState(BROKEN_BRIDGE_LEVEL);
+
+    // chrono-anchor is at { x: 6, y: 0, z: 0 } with interactionRadius = 3
+    const exactBoundaryPos: WorldPosition = { x: 3, y: 0, z: 0 };
+    const justOutsidePos: WorldPosition = { x: 2.99, y: 0, z: 0 };
+
+    const rejected = validator.activateAnchor(
+      puzzle,
+      o2.objects,
+      BROKEN_BRIDGE_BUNDLE,
+      'FUTURE',
+      'chrono-anchor',
+      justOutsidePos,
+      {
+        energyUsed: 50,
+        energyRemaining: 50,
+        timelineSwitches: 1,
+        totalActions: 2,
+        elapsedMs: 300,
+      },
+    );
+    expect(rejected.rejectedReason).toBe('ANCHOR_OUT_OF_RANGE');
+
+    const accepted = validator.activateAnchor(
+      puzzle,
+      o2.objects,
+      BROKEN_BRIDGE_BUNDLE,
+      'FUTURE',
+      'chrono-anchor',
+      exactBoundaryPos,
+      {
+        energyUsed: 50,
+        energyRemaining: 50,
+        timelineSwitches: 1,
+        totalActions: 2,
+        elapsedMs: 300,
+      },
+    );
+    expect(accepted.rejectedReason).toBeUndefined();
+    expect(accepted.puzzle.status).toBe('SOLVED');
+  });
+
   it('enforces requiresOrderedObjectives on a test-only LevelDefinition without altering Level 1', () => {
     const bundle = createOrderedTestBundle();
     const context = createLogicContext({ enforceInteractionRange: false });

@@ -12,7 +12,6 @@ import type {
   PuzzleObjective,
   PuzzleState,
   PuzzleValidationResult,
-  StarRating,
   TimelineEra,
   TimelineImpactEntry,
   WorldObject,
@@ -27,6 +26,7 @@ import {
 } from '../common/clock';
 import { createRejectionData, type RejectionData } from '../common/errors';
 import type { LogicEngineOptions } from '../common/options';
+import { computeStarRating } from '../scoring/stars';
 import { hasWalkableRiverCrossing } from '../timeline/timelineManager';
 import {
   ObjectStateEngine,
@@ -74,19 +74,6 @@ function calculateDistance3D(a: WorldPosition, b: WorldPosition): number {
 
 function cloneObjective(obj: PuzzleObjective): PuzzleObjective {
   return { ...obj };
-}
-
-function computeStarRating(
-  energyRemaining: number,
-  level: LevelDefinition,
-): StarRating {
-  if (energyRemaining >= level.starThresholds.threeStarMinEnergy) {
-    return 3;
-  }
-  if (energyRemaining >= level.starThresholds.twoStarMinEnergy) {
-    return 2;
-  }
-  return 1;
 }
 
 /**

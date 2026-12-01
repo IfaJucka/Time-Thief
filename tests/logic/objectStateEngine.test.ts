@@ -195,4 +195,23 @@ describe('ObjectStateEngine (Module 2)', () => {
     expect(hasWalkableRiverCrossing(recomputed, 'FUTURE')).toBe(true);
     expect(JSON.parse(JSON.stringify(recomputed))).toEqual(recomputed);
   });
+
+  it('createInitialObjectsFromLevel returns mutable deep clones without mutating frozen BROKEN_BRIDGE_LEVEL', () => {
+    const snapshotBefore = JSON.stringify(BROKEN_BRIDGE_LEVEL);
+    const cloned = createInitialObjectsFromLevel(BROKEN_BRIDGE_LEVEL);
+
+    expect(Object.isFrozen(cloned)).toBe(false);
+    const seed = cloned['seed-plot'];
+    expect(seed).toBeDefined();
+    if (seed) {
+      expect(Object.isFrozen(seed)).toBe(false);
+      expect(Object.isFrozen(seed.statesByEra.FUTURE)).toBe(false);
+      seed.statesByEra.FUTURE.stateKey = 'CUSTOM_TEST_MUTATION';
+    }
+
+    expect(BROKEN_BRIDGE_LEVEL.objects[1]?.statesByEra.FUTURE.stateKey).toBe(
+      'DORMANT_SEED',
+    );
+    expect(JSON.stringify(BROKEN_BRIDGE_LEVEL)).toBe(snapshotBefore);
+  });
 });

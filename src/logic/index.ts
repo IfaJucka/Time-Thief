@@ -70,3 +70,30 @@ export {
   BROKEN_BRIDGE_BUNDLE,
   BROKEN_BRIDGE_LEVEL,
 } from './data/brokenBridgeLevel';
+
+export { BROKEN_BRIDGE_TUTORIAL_CONFIG } from './data/brokenBridgeTutorial';
+
+export { TutorialProgressionManager } from './tutorial/tutorialProgressionManager';
+export type {
+  TutorialStartOptions,
+  TutorialTransitionOutput,
+  TutorialValidationOutput,
+} from './tutorial/tutorialProgressionManager';
+
+export { EventHistory } from './history/eventHistory';
+
+export { computeStarRating } from './scoring/stars';
+
+export {
+  ImpactReportGenerator,
+  formatImpactReportLines,
+} from './reports/impactReportGenerator';
+export type {
+  GeneratedImpactReport,
+  ImpactReportInput,
+} from './reports/impactReportGenerator';
+
+export {
+  TimeThiefEngine,
+  createTimeThiefEngine,
+} from './engine/timeThiefEngine';

@@ -318,6 +318,32 @@ describe('ChronoCoreSystem (Module 1 + Module 2 updates)', () => {
     expect(collectedFromAfar.chronoCore.currentEnergy).toBe(75);
   });
 
+  it('allows collectEnergyWell when player distance is exactly equal to interactionRadius and rejects just beyond it', () => {
+    const rangedSystem = new ChronoCoreSystem({ enforceInteractionRange: true });
+    // well-present is at { x: -2, y: 0, z: 2 } with DEFAULT_INTERACTION_RADIUS = 3
+    const exactBoundaryPos: WorldPosition = { x: 1, y: 0, z: 2 };
+    const justOutsidePos: WorldPosition = { x: 1.01, y: 0, z: 2 };
+
+    const rejected = rangedSystem.collectEnergyWell(
+      createInitialChronoCoreState(50),
+      createTestEnergyWells(),
+      'well-present',
+      'PRESENT',
+      justOutsidePos,
+    );
+    expect(rejected.rejectedReason).toBe('ENERGY_WELL_OUT_OF_RANGE');
+
+    const accepted = rangedSystem.collectEnergyWell(
+      createInitialChronoCoreState(50),
+      createTestEnergyWells(),
+      'well-present',
+      'PRESENT',
+      exactBoundaryPos,
+    );
+    expect(accepted.rejectedReason).toBeUndefined();
+    expect(accepted.chronoCore.currentEnergy).toBe(100);
+  });
+
   it('keeps step clock state isolated per ChronoCoreSystem instance and monotonic when sharing LogicContext', () => {
     const systemA = new ChronoCoreSystem({ clock: createStepClock(1000, 100) });
     const systemB = new ChronoCoreSystem({ clock: createStepClock(1000, 100) });

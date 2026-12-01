@@ -25,7 +25,8 @@ export type LogicErrorCode =
   | 'TUTORIAL_NOT_ACTIVE'
   | 'TUTORIAL_NOT_SKIPPABLE'
   | 'ENDING_NOT_AVAILABLE'
-  | 'INVALID_SAVE_DATA';
+  | 'INVALID_SAVE_DATA'
+  | 'NOT_IMPLEMENTED';
 
 /** Complete union of all machine-readable rejection codes emitted by src/logic/. */
 export type LogicRejectionCode = ChronoActionFailureReason | LogicErrorCode;
@@ -99,6 +100,8 @@ export function getRejectionMessage(code: LogicRejectionCode): string {
       return 'Ending selection is not available in the current level state.';
     case 'INVALID_SAVE_DATA':
       return 'Provided save data failed schema validation.';
+    case 'NOT_IMPLEMENTED':
+      return 'This feature is not implemented yet in the current logic module.';
     default:
       return assertNever(code);
   }

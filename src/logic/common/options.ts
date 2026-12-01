@@ -15,4 +15,14 @@ export interface LogicEngineOptions {
    * Chrono Energy well collection. Defaults to true; tests may pass false.
    */
   enforceInteractionRange?: boolean;
+  /**
+   * Whether guided tutorial progression activates on levels with `tutorial.enabled`.
+   * Defaults to true; tests exercising non-tutorial gameplay may pass false.
+   */
+  enableTutorial?: boolean;
+  /**
+   * Initial tutorial completion flag (e.g., from persisted save state).
+   * Defaults to false so first-time runs start guided and disallow skipping.
+   */
+  tutorialCompleted?: boolean;
 }
