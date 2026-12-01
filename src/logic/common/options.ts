@@ -2,6 +2,8 @@
  * Shared configuration options for pure game logic managers and engine instances.
  */
 
+import type { WorldDefinition } from '../../shared';
+import type { LevelDataBundle } from '../puzzle/objectStateEngine';
 import type { EventMetadataFactory, LogicClock } from './clock';
 
 /** Configuration options for ChronoCoreSystem, TimelineManager, and the game engine. */
@@ -25,4 +27,14 @@ export interface LogicEngineOptions {
    * Defaults to false so first-time runs start guided and disallow skipping.
    */
   tutorialCompleted?: boolean;
+  /**
+   * Optional custom LevelDataBundles for testing multi-level or multi-world progression.
+   * Defaults to registering only BROKEN_BRIDGE_BUNDLE.
+   */
+  levelBundles?: readonly LevelDataBundle[];
+  /**
+   * Optional custom WorldDefinitions for testing world completion flows.
+   * Defaults to WORLD_DEFINITIONS.
+   */
+  worldDefinitions?: readonly WorldDefinition[];
 }

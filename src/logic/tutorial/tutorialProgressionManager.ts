@@ -81,7 +81,6 @@ function getStepByNumber(
 
 function buildStateForStep(
   levelId: string,
-  config: LevelTutorialConfig,
   step: TutorialStepDefinition,
   completedSteps: readonly TutorialStepId[],
   canSkip: boolean,
@@ -169,7 +168,6 @@ export class TutorialProgressionManager {
     const canSkip = config.skippable && (tutorialCompleted || replayEnabled);
     const tutorial = buildStateForStep(
       level.id,
-      config,
       firstStep,
       [],
       canSkip,
@@ -545,7 +543,6 @@ export class TutorialProgressionManager {
 
     const nextState = buildStateForStep(
       tutorial.levelId,
-      config,
       nextStep,
       completedSteps,
       tutorial.canSkip,

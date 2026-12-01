@@ -72,6 +72,16 @@ export {
 } from './data/brokenBridgeLevel';
 
 export { BROKEN_BRIDGE_TUTORIAL_CONFIG } from './data/brokenBridgeTutorial';
+export { WORLD_DEFINITIONS } from './data/worldsCatalog';
+
+export { LevelManager } from './progression/levelManager';
+export type { LevelAccessResult } from './progression/levelManager';
+
+export {
+  DEFAULT_GAME_SETTINGS,
+  WorldProgressionManager,
+} from './progression/worldProgressionManager';
+export type { WorldProgressionUpdateOutput } from './progression/worldProgressionManager';
 
 export { TutorialProgressionManager } from './tutorial/tutorialProgressionManager';
 export type {

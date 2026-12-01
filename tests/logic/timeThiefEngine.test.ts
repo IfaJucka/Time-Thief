@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BROKEN_BRIDGE_BUNDLE,
   BROKEN_BRIDGE_LEVEL,
   BROKEN_BRIDGE_TUTORIAL_CONFIG,
+  WORLD_DEFINITIONS,
   createStepClock,
   createTimeThiefEngine,
   getRejectionMessage,
 } from '../../src/logic';
-import type { LogicRejectionCode } from '../../src/logic';
+import type { LevelDataBundle, LogicRejectionCode } from '../../src/logic';
 import { MVP_LEVEL_ID, SAVE_SCHEMA_VERSION } from '../../src/shared';
-import type { GameEnginePort, LogicStepResult } from '../../src/shared';
+import type {
+  GameEnginePort,
+  LogicStepResult,
+  SaveProgressData,
+} from '../../src/shared';
 
 function buildMinimalSaveData(engine: GameEnginePort) {
   return engine.exportSaveData();
@@ -447,7 +453,7 @@ describe('TimeThiefEngine (Module 4 + Module 5 Tutorial Integration)', () => {
     expect(advancedAfterResume.state.tutorial?.currentStepNumber).toBe(2);
   });
 
-  it('returns NOT_IMPLEMENTED for ending/loadSaveData and returns JSON-serializable SaveProgressData from exportSaveData without throwing', () => {
+  it('returns NOT_IMPLEMENTED for selectEnding and returns JSON-serializable SaveProgressData from exportSaveData without throwing', () => {
     const engine = createTimeThiefEngine();
     engine.startLevel(MVP_LEVEL_ID);
     const before = engine.getState();
@@ -459,20 +465,313 @@ describe('TimeThiefEngine (Module 4 + Module 5 Tutorial Integration)', () => {
     expect(saveSnapshot.tutorialCompleted).toBe(false);
     expect(JSON.parse(JSON.stringify(saveSnapshot))).toEqual(saveSnapshot);
 
-    const notImplResults: readonly LogicStepResult[] = [
-      engine.selectEnding('RESTORE_TIME'),
-      engine.loadSaveData(saveSnapshot),
+    const endingRes = engine.selectEnding('RESTORE_TIME');
+    expect(endingRes.rejectedReason).toBe('NOT_IMPLEMENTED');
+    expect(endingRes.data).toEqual({
+      code: 'NOT_IMPLEMENTED',
+      message: getRejectionMessage('NOT_IMPLEMENTED'),
+    });
+    expect(endingRes.events).toEqual([]);
+    expect(endingRes.state).toEqual(before);
+  });
+
+  it('tracks Level 1 completion, distinguishes LEVEL_NOT_FOUND vs LEVEL_LOCKED, and completes World 1 only when all 5 levels finish', () => {
+    const createTestLevelBundle = (
+      id: string,
+      levelNumber: number,
+      unlocksNextLevelId: string | null,
+    ): LevelDataBundle => ({
+      ...BROKEN_BRIDGE_BUNDLE,
+      level: {
+        ...BROKEN_BRIDGE_LEVEL,
+        id,
+        levelNumber,
+        name: `Test Level ${levelNumber}`,
+        tutorial: undefined,
+        reward: {
+          unlocksNextLevelId,
+          unlocksWorldId: levelNumber === 5 ? 'world-2' : null,
+          chronoFragmentId: levelNumber === 5 ? 'fragment-1' : null,
+          storyNote: `Solved ${id}`,
+        },
+      },
+    });
+
+    const solveActiveLevel = (engine: GameEnginePort) => {
+      engine.executeChronoAction({
+        action: 'EXTRACT_TIME',
+        targetObjectId: 'mature-tree',
+        era: 'PAST',
+      });
+      engine.executeChronoAction({
+        action: 'TRANSFER_TIME',
+        targetObjectId: 'seed-plot',
+        era: 'PAST',
+      });
+      engine.switchTimeline('FUTURE');
+      return engine.activateAnchor('chrono-anchor');
+    };
+
+    // Default engine only registers Level 1 -> Level 2 is unlocked in progression, yet LEVEL_NOT_FOUND
+    const defaultEngine = createTimeThiefEngine({
+      enforceInteractionRange: false,
+      enableTutorial: false,
+    });
+    defaultEngine.startLevel(MVP_LEVEL_ID);
+    const lvl1Done = solveActiveLevel(defaultEngine);
+    expect(lvl1Done.state.screen).toBe('COMPLETED');
+    expect(lvl1Done.state.worldProgress.levels[MVP_LEVEL_ID]?.status).toBe(
+      'COMPLETED',
+    );
+    expect(lvl1Done.state.worldProgress.levels['forgotten-gate']?.status).toBe(
+      'UNLOCKED',
+    );
+    expect(lvl1Done.state.worldProgress.worlds['world-1'].status).toBe(
+      'UNLOCKED',
+    );
+    expect(lvl1Done.state.worldProgress.collectedFragments).toEqual([]);
+
+    const unregisteredLvl2 = defaultEngine.startLevel('forgotten-gate');
+    expect(unregisteredLvl2.rejectedReason).toBe('LEVEL_NOT_FOUND');
+
+    // Engine with injected World 1 levels 1-5 bundles
+    const world1Ids = WORLD_DEFINITIONS[0]?.levelIds ?? [];
+    const bundles: LevelDataBundle[] = [
+      BROKEN_BRIDGE_BUNDLE,
+      createTestLevelBundle(
+        world1Ids[1] ?? 'forgotten-gate',
+        2,
+        world1Ids[2] ?? null,
+      ),
+      createTestLevelBundle(
+        world1Ids[2] ?? 'sleeping-forest',
+        3,
+        world1Ids[3] ?? null,
+      ),
+      createTestLevelBundle(
+        world1Ids[3] ?? 'lost-temple',
+        4,
+        world1Ids[4] ?? null,
+      ),
+      createTestLevelBundle(
+        world1Ids[4] ?? 'kings-last-hour',
+        5,
+        'silent-streets',
+      ),
     ];
 
-    for (const res of notImplResults) {
-      expect(res.rejectedReason).toBe('NOT_IMPLEMENTED');
-      expect(res.data).toEqual({
-        code: 'NOT_IMPLEMENTED',
-        message: getRejectionMessage('NOT_IMPLEMENTED'),
-      });
-      expect(res.events).toEqual([]);
-      expect(res.state).toEqual(before);
+    const campaignEngine = createTimeThiefEngine({
+      enforceInteractionRange: false,
+      enableTutorial: false,
+      levelBundles: bundles,
+    });
+
+    // Registered locked level 2 returns LEVEL_LOCKED before Level 1 finishes
+    expect(campaignEngine.startLevel('forgotten-gate').rejectedReason).toBe(
+      'LEVEL_LOCKED',
+    );
+
+    // Solve Level 1 -> unlocks Level 2
+    campaignEngine.startLevel(MVP_LEVEL_ID);
+    solveActiveLevel(campaignEngine);
+
+    const startedLvl2 = campaignEngine.startLevel('forgotten-gate');
+    expect(startedLvl2.rejectedReason).toBeUndefined();
+    expect(startedLvl2.state.level.levelId).toBe('forgotten-gate');
+    expect(startedLvl2.state.worldProgress.currentLevelId).toBe(
+      'forgotten-gate',
+    );
+
+    // Solve Levels 2-4 -> still COMPLETED (not WORLD_COMPLETED)
+    for (const id of [
+      'forgotten-gate',
+      'sleeping-forest',
+      'lost-temple',
+    ]) {
+      campaignEngine.startLevel(id);
+      const res = solveActiveLevel(campaignEngine);
+      expect(res.state.screen).toBe('COMPLETED');
+      expect(res.state.worldProgress.worlds['world-2'].status).toBe('LOCKED');
     }
+
+    // Solve Level 5 -> genuine World 1 completion -> WORLD_COMPLETED + fragment-1 + world-2 unlocked
+    campaignEngine.startLevel('kings-last-hour');
+    const worldDone = solveActiveLevel(campaignEngine);
+    expect(worldDone.state.screen).toBe('WORLD_COMPLETED');
+    expect(worldDone.state.worldProgress.worlds['world-1'].status).toBe(
+      'COMPLETED',
+    );
+    expect(worldDone.state.worldProgress.collectedFragments).toEqual([
+      'fragment-1',
+    ]);
+    expect(worldDone.state.worldProgress.worlds['world-2'].status).toBe(
+      'UNLOCKED',
+    );
+    expect(
+      worldDone.events.some((e) => e.type === 'CHRONO_FRAGMENT_COLLECTED'),
+    ).toBe(true);
+    expect(worldDone.events.some((e) => e.type === 'WORLD_UNLOCKED')).toBe(
+      true,
+    );
+  });
+
+  it('round-trips progression, tutorial completion, and settings through exportSaveData/loadSaveData and rejects invalid saves safely', () => {
+    const sourceEngine = createTimeThiefEngine({
+      clock: createStepClock(1000, 100),
+      enforceInteractionRange: false,
+    });
+    sourceEngine.startLevel(MVP_LEVEL_ID);
+
+    // Complete full 9-step tutorial + Level 1
+    sourceEngine.advanceTutorialStep(); // 2
+    sourceEngine.advanceTutorialStep(); // 3
+    sourceEngine.executeChronoAction({
+      action: 'EXTRACT_TIME',
+      targetObjectId: 'mature-tree',
+      era: 'PAST',
+    });
+    sourceEngine.executeChronoAction({
+      action: 'TRANSFER_TIME',
+      targetObjectId: 'seed-plot',
+      era: 'PAST',
+    });
+    sourceEngine.switchTimeline('FUTURE');
+    sourceEngine.advanceTutorialStep(); // 7
+    sourceEngine.updatePlayerState({ x: 4, y: 0, z: 0 }, 0, false);
+    sourceEngine.advanceTutorialStep(); // 8
+    sourceEngine.activateAnchor('chrono-anchor');
+    sourceEngine.advanceTutorialStep(); // 9 -> COMPLETED
+
+    const exported = sourceEngine.exportSaveData();
+    const customizedSave: SaveProgressData = {
+      ...exported,
+      settings: {
+        ...exported.settings,
+        soundVolume: 0.45,
+        graphicsQuality: 'HIGH',
+        highContrastUI: true,
+      },
+    };
+    const serialized = JSON.parse(
+      JSON.stringify(customizedSave),
+    ) as SaveProgressData;
+
+    const targetEngine = createTimeThiefEngine();
+    targetEngine.startLevel(MVP_LEVEL_ID);
+
+    // Invalid save does not mutate targetEngine
+    const beforeInvalid = targetEngine.getState();
+    const invalidRes = targetEngine.loadSaveData({
+      ...serialized,
+      schemaVersion: 99,
+    });
+    expect(invalidRes.rejectedReason).toBe('INVALID_SAVE_DATA');
+    expect(invalidRes.data).toEqual({
+      code: 'INVALID_SAVE_DATA',
+      message: getRejectionMessage('INVALID_SAVE_DATA'),
+    });
+    expect(invalidRes.events).toEqual([]);
+    expect(targetEngine.getState()).toEqual(beforeInvalid);
+
+    // Valid save restores progression, tutorial completion, settings, and starts level cleanly from baseline
+    const loaded = targetEngine.loadSaveData(serialized);
+    expect(loaded.rejectedReason).toBeUndefined();
+    expect(loaded.state.screen).toBe('PLAYING');
+    expect(loaded.state.level.levelId).toBe(MVP_LEVEL_ID);
+    expect(loaded.state.player.position).toEqual(
+      BROKEN_BRIDGE_LEVEL.layout.playerSpawn,
+    );
+    expect(loaded.state.chronoCore.currentEnergy).toBe(100);
+    expect(loaded.state.timeline.activeEra).toBe('PAST');
+    expect(loaded.state.completionInfo).toBeNull();
+    expect(loaded.state.tutorial).toBeNull();
+    expect(loaded.state.worldProgress.levels[MVP_LEVEL_ID]?.status).toBe(
+      'COMPLETED',
+    );
+    expect(loaded.state.worldProgress.levels['forgotten-gate']?.status).toBe(
+      'UNLOCKED',
+    );
+
+    const reExported = targetEngine.exportSaveData();
+    expect(reExported.tutorialCompleted).toBe(true);
+    expect(reExported.tutorialStatus).toBe('COMPLETED');
+    expect(reExported.settings).toEqual(customizedSave.settings);
+
+    // Unregistered saved currentLevelId is rejected safely without mutating state
+    const stateBeforeUnregistered = targetEngine.getState();
+    const unregisteredSave: SaveProgressData = {
+      ...serialized,
+      currentLevelId: 'forgotten-gate',
+      progression: {
+        ...serialized.progression,
+        currentLevelId: 'forgotten-gate',
+      },
+    };
+    const unregisteredRes = targetEngine.loadSaveData(unregisteredSave);
+    expect(unregisteredRes.rejectedReason).toBe('LEVEL_NOT_FOUND');
+    expect(unregisteredRes.data).toEqual({
+      code: 'LEVEL_NOT_FOUND',
+      message: getRejectionMessage('LEVEL_NOT_FOUND'),
+    });
+    expect(unregisteredRes.events).toEqual([]);
+    expect(targetEngine.getState()).toEqual(stateBeforeUnregistered);
+
+    // Tutorial completion survived -> replayTutorial allows skip
+    const replayed = targetEngine.replayTutorial();
+    expect(replayed.state.tutorial?.canSkip).toBe(true);
+  });
+
+  it('restores a registered custom level save through loadSaveData cleanly', () => {
+    const customLevel2: LevelDataBundle = {
+      ...BROKEN_BRIDGE_BUNDLE,
+      level: {
+        ...BROKEN_BRIDGE_LEVEL,
+        id: 'forgotten-gate',
+        levelNumber: 2,
+        name: 'The Forgotten Gate',
+        tutorial: undefined,
+      },
+    };
+
+    const source = createTimeThiefEngine({
+      enforceInteractionRange: false,
+      enableTutorial: false,
+      levelBundles: [BROKEN_BRIDGE_BUNDLE, customLevel2],
+    });
+    source.startLevel(MVP_LEVEL_ID);
+    source.executeChronoAction({
+      action: 'EXTRACT_TIME',
+      targetObjectId: 'mature-tree',
+      era: 'PAST',
+    });
+    source.executeChronoAction({
+      action: 'TRANSFER_TIME',
+      targetObjectId: 'seed-plot',
+      era: 'PAST',
+    });
+    source.switchTimeline('FUTURE');
+    source.activateAnchor('chrono-anchor');
+    source.startLevel('forgotten-gate');
+
+    const saved = JSON.parse(
+      JSON.stringify(source.exportSaveData()),
+    ) as SaveProgressData;
+    expect(saved.currentLevelId).toBe('forgotten-gate');
+
+    const restored = createTimeThiefEngine({
+      enforceInteractionRange: false,
+      enableTutorial: false,
+      levelBundles: [BROKEN_BRIDGE_BUNDLE, customLevel2],
+    });
+    const loadRes = restored.loadSaveData(saved);
+    expect(loadRes.rejectedReason).toBeUndefined();
+    expect(loadRes.state.level.levelId).toBe('forgotten-gate');
+    expect(loadRes.state.level.title).toBe('The Forgotten Gate');
+    expect(loadRes.state.screen).toBe('PLAYING');
+    expect(loadRes.state.chronoCore.currentEnergy).toBe(100);
+    expect(loadRes.state.worldProgress.levels[MVP_LEVEL_ID]?.status).toBe(
+      'COMPLETED',
+    );
   });
 
   it('keeps two TimeThiefEngine instances completely isolated including tutorial progression', () => {

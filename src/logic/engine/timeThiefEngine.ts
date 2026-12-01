@@ -1,17 +1,11 @@
 /**
- * Pure TypeScript TimeThiefEngine implementing GameEnginePort for Level 1 (Broken Bridge).
+ * Pure TypeScript TimeThiefEngine implementing GameEnginePort.
  * Composes ChronoCoreSystem, TimelineManager, ObjectStateEngine, PuzzleValidator,
- * TutorialProgressionManager, EventHistory, and ImpactReportGenerator through one shared LogicContext.
+ * TutorialProgressionManager, LevelManager, WorldProgressionManager, EventHistory,
+ * and ImpactReportGenerator through one shared LogicContext.
  */
 
-import {
-  CHRONO_FRAGMENT_IDS,
-  DEFAULT_CHARACTER_ID,
-  LEVELS_PER_WORLD,
-  MVP_LEVEL_ID,
-  SAVE_SCHEMA_VERSION,
-  WORLD_IDS,
-} from '../../shared';
+import { DEFAULT_CHARACTER_ID, MVP_LEVEL_ID } from '../../shared';
 import type {
   CharacterId,
   ChronoActionRequest,
@@ -20,29 +14,36 @@ import type {
   GameEnginePort,
   GameEvent,
   GameSessionState,
+  GameSettingsData,
   LevelCompletionInfo,
   LogicStepResult,
   PuzzleCompletedEvent,
   SaveProgressData,
-  SingleWorldProgress,
   TimelineEra,
   TutorialState,
   TutorialStatus,
-  WorldId,
-  WorldNumber,
   WorldObjectId,
   WorldPosition,
   WorldProgressState,
 } from '../../shared';
-import { ChronoCoreSystem, createInitialChronoCoreState } from '../chrono/chronoCoreSystem';
+import {
+  ChronoCoreSystem,
+  createInitialChronoCoreState,
+} from '../chrono/chronoCoreSystem';
 import { createLogicContext, type LogicContext } from '../common/context';
 import { createRejectionData, type LogicRejectionCode } from '../common/errors';
 import type { LogicEngineOptions } from '../common/options';
-import { BROKEN_BRIDGE_BUNDLE, BROKEN_BRIDGE_LEVEL } from '../data/brokenBridgeLevel';
+import { BROKEN_BRIDGE_BUNDLE } from '../data/brokenBridgeLevel';
 import { EventHistory } from '../history/eventHistory';
+import { LevelManager } from '../progression/levelManager';
+import {
+  DEFAULT_GAME_SETTINGS,
+  WorldProgressionManager,
+} from '../progression/worldProgressionManager';
 import {
   ObjectStateEngine,
   createInitialObjectsFromLevel,
+  type LevelDataBundle,
 } from '../puzzle/objectStateEngine';
 import { PuzzleValidator } from '../puzzle/puzzleValidator';
 import { ImpactReportGenerator } from '../reports/impactReportGenerator';
@@ -57,65 +58,8 @@ function cloneSessionState(state: GameSessionState): GameSessionState {
   return JSON.parse(JSON.stringify(state)) as GameSessionState;
 }
 
-function createInitialWorldProgressState(): WorldProgressState {
-  const worlds = {} as Record<WorldId, SingleWorldProgress>;
-
-  for (let idx = 0; idx < WORLD_IDS.length; idx += 1) {
-    const worldId = WORLD_IDS[idx];
-    const fragmentId = CHRONO_FRAGMENT_IDS[idx];
-    if (!worldId || !fragmentId) {
-      continue;
-    }
-
-    const worldNumber = (idx + 1) as WorldNumber;
-    const isFirstWorld = worldNumber === 1;
-
-    worlds[worldId] = {
-      worldId,
-      worldNumber,
-      status: isFirstWorld ? 'UNLOCKED' : 'LOCKED',
-      unlockedLevelIds: isFirstWorld ? [MVP_LEVEL_ID] : [],
-      completedLevelIds: [],
-      completedLevelCount: 0,
-      totalLevels: 5,
-      completionPercentage: 0,
-      starsEarned: 0,
-      maxStars: LEVELS_PER_WORLD * 3,
-      chronoFragmentCollected: false,
-      chronoFragmentId: fragmentId,
-    };
-  }
-
-  return {
-    currentWorldId: 'world-1',
-    currentLevelId: MVP_LEVEL_ID,
-    unlockedWorldIds: ['world-1'],
-    completedWorldIds: [],
-    collectedFragments: [],
-    worlds,
-    levels: {
-      [MVP_LEVEL_ID]: {
-        levelId: MVP_LEVEL_ID,
-        levelNumber: BROKEN_BRIDGE_LEVEL.levelNumber,
-        worldId: BROKEN_BRIDGE_LEVEL.worldId,
-        status: 'UNLOCKED',
-        stars: 0,
-        bestRemainingEnergy: null,
-        actionsTaken: null,
-        bestCompletionMs: null,
-        objectivesCompleted: 0,
-        totalObjectives: BROKEN_BRIDGE_LEVEL.objectives.length,
-        collectiblesFound: [],
-        completedAtMs: null,
-      },
-    },
-    totalCompletedLevels: 0,
-    overallCompletionPercentage: 0,
-  };
-}
-
 /**
- * Pure domain game engine for Level 1 implementing GameEnginePort.
+ * Pure domain game engine implementing GameEnginePort.
  */
 export class TimeThiefEngine implements GameEnginePort {
   private readonly context: LogicContext;
@@ -124,11 +68,15 @@ export class TimeThiefEngine implements GameEnginePort {
   private readonly objectStateEngine: ObjectStateEngine;
   private readonly puzzleValidator: PuzzleValidator;
   private readonly tutorialManager: TutorialProgressionManager;
+  private readonly levelManager: LevelManager;
+  private readonly worldProgressionManager: WorldProgressionManager;
   private readonly eventHistory: EventHistory;
   private readonly impactReportGenerator: ImpactReportGenerator;
   private readonly enableTutorial: boolean;
   private tutorialCompleted: boolean;
   private tutorialStatus: TutorialStatus;
+  private settings: GameSettingsData;
+  private activeBundle: LevelDataBundle;
   private state: GameSessionState;
   private activeCharacterId: CharacterId = DEFAULT_CHARACTER_ID;
 
@@ -137,6 +85,18 @@ export class TimeThiefEngine implements GameEnginePort {
     this.enableTutorial = options.enableTutorial ?? true;
     this.tutorialCompleted = options.tutorialCompleted ?? false;
     this.tutorialStatus = this.tutorialCompleted ? 'COMPLETED' : 'NOT_STARTED';
+    this.settings = {
+      ...DEFAULT_GAME_SETTINGS,
+      tutorialReplayEnabled: this.tutorialCompleted,
+    };
+
+    const bundles = options.levelBundles ?? [BROKEN_BRIDGE_BUNDLE];
+    this.levelManager = new LevelManager(bundles);
+    this.worldProgressionManager = new WorldProgressionManager(
+      this.context,
+      this.context.metadata,
+      options.worldDefinitions,
+    );
 
     this.chronoCore = new ChronoCoreSystem(this.context, this.context.metadata);
     this.timelineManager = new TimelineManager(
@@ -159,10 +119,21 @@ export class TimeThiefEngine implements GameEnginePort {
     this.eventHistory = new EventHistory(this.context);
     this.impactReportGenerator = new ImpactReportGenerator();
 
+    const initialProgression =
+      this.worldProgressionManager.createInitialWorldProgress(bundles);
+    const defaultBundle =
+      this.levelManager.getBundle(initialProgression.currentLevelId) ??
+      this.levelManager.getBundle(MVP_LEVEL_ID) ??
+      bundles[0] ??
+      BROKEN_BRIDGE_BUNDLE;
+    this.activeBundle = defaultBundle;
+
     const initialSetup = this.initializeLevelSession(
+      defaultBundle,
       DEFAULT_CHARACTER_ID,
-      createInitialWorldProgressState(),
+      initialProgression,
       [],
+      null,
       { forceStartTutorial: false, replayEnabled: false },
     );
     this.state = initialSetup.state;
@@ -176,16 +147,30 @@ export class TimeThiefEngine implements GameEnginePort {
     levelId: string,
     characterId: CharacterId = this.activeCharacterId,
   ): LogicStepResult {
-    if (levelId !== BROKEN_BRIDGE_LEVEL.id) {
-      return this.reject('LEVEL_NOT_FOUND');
+    const access = this.levelManager.checkLevelAccess(
+      levelId,
+      this.state.worldProgress,
+    );
+    if (!access.allowed) {
+      return this.reject(access.rejectedReason);
     }
 
+    this.activeBundle = access.bundle;
     this.activeCharacterId = characterId;
     this.eventHistory.clear();
+
+    const updatedProgression: WorldProgressState = {
+      ...this.state.worldProgress,
+      currentWorldId: access.bundle.level.worldId,
+      currentLevelId: access.bundle.level.id,
+    };
+
     const setup = this.initializeLevelSession(
+      access.bundle,
       characterId,
-      this.state.worldProgress,
+      updatedProgression,
       this.state.progress.completedLevelIds,
+      this.state.selectedEnding,
       { forceStartTutorial: false, replayEnabled: false },
     );
     this.state = setup.state;
@@ -199,9 +184,11 @@ export class TimeThiefEngine implements GameEnginePort {
   restartLevel(): LogicStepResult {
     this.eventHistory.startNewAttempt();
     const setup = this.initializeLevelSession(
+      this.activeBundle,
       this.activeCharacterId,
       this.state.worldProgress,
       this.state.progress.completedLevelIds,
+      this.state.selectedEnding,
       { forceStartTutorial: false, replayEnabled: false },
     );
     this.state = setup.state;
@@ -219,7 +206,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutValidation = this.tutorialManager.validateTimelineSwitch(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
       targetEra,
     );
     if (!tutValidation.allowed && tutValidation.rejectedReason) {
@@ -249,7 +236,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutAdvance = this.tutorialManager.advanceFromEvents(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
       result.events,
     );
 
@@ -262,7 +249,7 @@ export class TimeThiefEngine implements GameEnginePort {
     const evaluated = this.puzzleValidator.evaluatePuzzleState(
       this.state.level.puzzle,
       this.state.level.objects,
-      BROKEN_BRIDGE_BUNDLE,
+      this.activeBundle,
     );
 
     const latestTime =
@@ -311,7 +298,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutValidation = this.tutorialManager.validateChronoAction(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
       request,
     );
     if (!tutValidation.allowed && tutValidation.rejectedReason) {
@@ -345,7 +332,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const objectOutput = this.objectStateEngine.applyChronoAction(
       this.state.level.objects,
-      BROKEN_BRIDGE_BUNDLE,
+      this.activeBundle,
       request.action,
       request.era,
       request.targetObjectId,
@@ -353,7 +340,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutAdvance = this.tutorialManager.advanceFromEvents(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
       chronoOutput.events,
     );
 
@@ -367,7 +354,7 @@ export class TimeThiefEngine implements GameEnginePort {
     const evaluated = this.puzzleValidator.evaluatePuzzleState(
       this.state.level.puzzle,
       objectOutput.objects,
-      BROKEN_BRIDGE_BUNDLE,
+      this.activeBundle,
     );
 
     const latestTime =
@@ -454,7 +441,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutValidation = this.tutorialManager.validateAnchorActivation(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
       targetObjectId,
     );
     if (!tutValidation.allowed && tutValidation.rejectedReason) {
@@ -477,7 +464,7 @@ export class TimeThiefEngine implements GameEnginePort {
     const activation = this.puzzleValidator.activateAnchor(
       this.state.level.puzzle,
       this.state.level.objects,
-      BROKEN_BRIDGE_BUNDLE,
+      this.activeBundle,
       this.state.timeline.activeEra,
       targetObjectId,
       this.state.player.position,
@@ -494,7 +481,9 @@ export class TimeThiefEngine implements GameEnginePort {
       return this.reject(activation.rejectedReason);
     }
 
-    const initialObjects = createInitialObjectsFromLevel(BROKEN_BRIDGE_LEVEL);
+    const initialObjects = createInitialObjectsFromLevel(
+      this.activeBundle.level,
+    );
     const completedEvent = activation.events.find(
       (ev): ev is PuzzleCompletedEvent => ev.type === 'PUZZLE_COMPLETED',
     );
@@ -507,7 +496,7 @@ export class TimeThiefEngine implements GameEnginePort {
       ...activation.events,
     ];
     const generatedReport = this.impactReportGenerator.generateReport({
-      level: BROKEN_BRIDGE_LEVEL,
+      level: this.activeBundle.level,
       initialObjects,
       finalObjects: activation.objects,
       history: previewHistory,
@@ -527,35 +516,39 @@ export class TimeThiefEngine implements GameEnginePort {
         ]
       : [...activation.events];
 
+    const progressionUpdate = this.worldProgressionManager.recordLevelCompletion(
+      this.state.worldProgress,
+      this.activeBundle.level,
+      completionInfo,
+      activation.puzzle.objectives.filter((o) => o.completed).length,
+      activation.puzzle.objectives.length,
+    );
+
     const tutAdvance = this.tutorialManager.advanceFromEvents(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
       domainEvents,
     );
 
     const finalEvents: readonly GameEvent[] = [
       ...domainEvents,
+      ...progressionUpdate.events,
       ...tutAdvance.events,
     ];
 
     this.eventHistory.appendAll(finalEvents);
 
     const completedLevelIds = this.state.progress.completedLevelIds.includes(
-      BROKEN_BRIDGE_LEVEL.id,
+      this.activeBundle.level.id,
     )
       ? [...this.state.progress.completedLevelIds]
-      : [...this.state.progress.completedLevelIds, BROKEN_BRIDGE_LEVEL.id];
-
-    const updatedWorldProgress = this.recordLevel1Completion(
-      this.state.worldProgress,
-      completionInfo,
-      activation.puzzle.objectives.filter((o) => o.completed).length,
-      activation.puzzle.objectives.length,
-    );
+      : [...this.state.progress.completedLevelIds, this.activeBundle.level.id];
 
     this.state = {
       ...this.state,
-      screen: 'COMPLETED',
+      screen: progressionUpdate.worldCompletedNow
+        ? 'WORLD_COMPLETED'
+        : 'COMPLETED',
       level: {
         ...this.state.level,
         objects: activation.objects,
@@ -567,7 +560,7 @@ export class TimeThiefEngine implements GameEnginePort {
         completedLevelIds,
         elapsedMs: completionInfo.elapsedMs,
       },
-      worldProgress: updatedWorldProgress,
+      worldProgress: progressionUpdate.worldProgress,
       eventHistory: this.eventHistory.getEvents(),
       completionInfo,
     };
@@ -586,7 +579,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutValidation = this.tutorialManager.validateEnergyWellCollection(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
     );
     if (!tutValidation.allowed && tutValidation.rejectedReason) {
       this.state = {
@@ -643,7 +636,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutOut = this.tutorialManager.advanceManualStep(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
       this.state.player.position,
       this.state.level.layout.safeEastBankAnchor,
     );
@@ -668,6 +661,10 @@ export class TimeThiefEngine implements GameEnginePort {
     if (tutOut.completedNow) {
       this.tutorialCompleted = true;
       this.tutorialStatus = 'COMPLETED';
+      this.settings = {
+        ...this.settings,
+        tutorialReplayEnabled: true,
+      };
     }
 
     this.state = {
@@ -689,7 +686,7 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const tutOut = this.tutorialManager.skipTutorial(
       this.state.tutorial,
-      BROKEN_BRIDGE_LEVEL.tutorial,
+      this.activeBundle.level.tutorial,
     );
 
     if (tutOut.rejectedReason) {
@@ -723,16 +720,17 @@ export class TimeThiefEngine implements GameEnginePort {
       return this.reject('GAME_PAUSED');
     }
 
-    if (!this.enableTutorial || !BROKEN_BRIDGE_LEVEL.tutorial?.enabled) {
+    if (!this.enableTutorial || !this.activeBundle.level.tutorial?.enabled) {
       return this.reject('TUTORIAL_NOT_ACTIVE');
     }
 
-    // Coordinate clean Level 1 reset via startNewAttempt + full level re-initialization
     this.eventHistory.startNewAttempt();
     const setup = this.initializeLevelSession(
+      this.activeBundle,
       this.activeCharacterId,
       this.state.worldProgress,
       this.state.progress.completedLevelIds,
+      this.state.selectedEnding,
       { forceStartTutorial: true, replayEnabled: true },
     );
     this.state = setup.state;
@@ -747,32 +745,70 @@ export class TimeThiefEngine implements GameEnginePort {
     return this.reject('NOT_IMPLEMENTED');
   }
 
-  // TEMPORARY until Module 6
   exportSaveData(): SaveProgressData {
-    return {
-      schemaVersion: SAVE_SCHEMA_VERSION,
-      currentWorldId: this.state.worldProgress.currentWorldId,
-      currentLevelId: this.state.level.levelId,
-      progression: cloneSessionState(this.state).worldProgress,
+    return this.worldProgressionManager.exportSaveData({
+      progression: this.state.worldProgress,
       tutorialStatus: this.tutorialStatus,
       tutorialCompleted: this.tutorialCompleted,
-      selectedEnding: null,
-      settings: {
-        soundVolume: 0.8,
-        musicVolume: 0.6,
-        muted: false,
-        graphicsQuality: 'MEDIUM',
-        cameraSensitivity: 1.0,
-        showControlHints: true,
-        tutorialReplayEnabled: this.tutorialCompleted,
-        highContrastUI: false,
-      },
-      lastSavedAtMs: this.state.progress.startedAtMs,
-    };
+      selectedEnding: this.state.selectedEnding,
+      settings: this.settings,
+    });
   }
 
-  loadSaveData(_saveData: SaveProgressData): LogicStepResult {
-    return this.reject('NOT_IMPLEMENTED');
+  loadSaveData(saveData: SaveProgressData): LogicStepResult {
+    const validation = this.worldProgressionManager.validateSaveData(saveData);
+    if (!validation.valid || !validation.data) {
+      return this.reject('INVALID_SAVE_DATA');
+    }
+
+    const validated = validation.data;
+    const access = this.levelManager.checkLevelAccess(
+      validated.currentLevelId,
+      validated.progression,
+    );
+    if (!access.allowed) {
+      return this.reject(access.rejectedReason);
+    }
+
+    const targetBundle = access.bundle;
+
+    this.activeBundle = targetBundle;
+    this.tutorialCompleted = validated.tutorialCompleted;
+    this.tutorialStatus = validated.tutorialStatus;
+    this.settings = { ...validated.settings };
+    this.eventHistory.clear();
+
+    const completedIds = Object.values(validated.progression.levels)
+      .filter((record) => record.status === 'COMPLETED')
+      .map((record) => record.levelId);
+
+    const restoredProgression: WorldProgressState = {
+      ...validated.progression,
+      currentWorldId: targetBundle.level.worldId,
+      currentLevelId: targetBundle.level.id,
+    };
+
+    const skipAutoTutorial =
+      validated.tutorialCompleted || validated.tutorialStatus === 'SKIPPED';
+
+    const setup = this.initializeLevelSession(
+      targetBundle,
+      this.activeCharacterId,
+      restoredProgression,
+      completedIds,
+      validated.selectedEnding,
+      {
+        forceStartTutorial: false,
+        replayEnabled: false,
+        suppressTutorialStart: skipAutoTutorial,
+      },
+    );
+    this.state = setup.state;
+
+    return {
+      state: this.getState(),
+      events: setup.events,
+    };
   }
 
   /**
@@ -819,7 +855,10 @@ export class TimeThiefEngine implements GameEnginePort {
   }
 
   setPaused(paused: boolean): LogicStepResult {
-    if (this.state.screen === 'COMPLETED') {
+    if (
+      this.state.screen === 'COMPLETED' ||
+      this.state.screen === 'WORLD_COMPLETED'
+    ) {
       return {
         state: this.getState(),
         events: [],
@@ -851,24 +890,27 @@ export class TimeThiefEngine implements GameEnginePort {
   }
 
   private initializeLevelSession(
+    bundle: LevelDataBundle,
     characterId: CharacterId,
     worldProgress: WorldProgressState,
     completedLevelIds: readonly string[],
+    selectedEnding: EndingId | null,
     tutorialOptions: {
       forceStartTutorial: boolean;
       replayEnabled: boolean;
+      suppressTutorialStart?: boolean;
     },
   ): { state: GameSessionState; events: readonly GameEvent[] } {
+    const level = bundle.level;
     const startedAtMs = this.context.clock.now();
-    const initialObjects = createInitialObjectsFromLevel(BROKEN_BRIDGE_LEVEL);
-    const initialPuzzle =
-      this.puzzleValidator.createInitialPuzzleState(BROKEN_BRIDGE_LEVEL);
+    const initialObjects = createInitialObjectsFromLevel(level);
+    const initialPuzzle = this.puzzleValidator.createInitialPuzzleState(level);
 
     let tutorial: TutorialState | null = null;
     let tutorialEvents: readonly GameEvent[] = [];
 
-    if (this.enableTutorial) {
-      const tutStart = this.tutorialManager.startTutorial(BROKEN_BRIDGE_LEVEL, {
+    if (this.enableTutorial && !tutorialOptions.suppressTutorialStart) {
+      const tutStart = this.tutorialManager.startTutorial(level, {
         tutorialCompleted: this.tutorialCompleted,
         replayEnabled: tutorialOptions.replayEnabled,
         forceStart: tutorialOptions.forceStartTutorial,
@@ -887,42 +929,36 @@ export class TimeThiefEngine implements GameEnginePort {
 
     const sessionState: GameSessionState = {
       screen: 'PLAYING',
-      timeline: createInitialTimelineState(
-        BROKEN_BRIDGE_LEVEL.startingTimeline,
-      ),
+      timeline: createInitialTimelineState(level.startingTimeline),
       chronoCore: createInitialChronoCoreState(
-        BROKEN_BRIDGE_LEVEL.startingEnergy,
-        BROKEN_BRIDGE_LEVEL.maxEnergy,
+        level.startingEnergy,
+        level.maxEnergy,
       ),
       player: {
         characterId,
-        position: { ...BROKEN_BRIDGE_LEVEL.layout.playerSpawn },
+        position: { ...level.layout.playerSpawn },
         rotationY: 0,
         isMoving: false,
         nearbyObjectId: null,
         inspectedObjectId: null,
       },
       level: {
-        levelId: BROKEN_BRIDGE_LEVEL.id,
-        levelNumber: BROKEN_BRIDGE_LEVEL.levelNumber,
-        worldId: BROKEN_BRIDGE_LEVEL.worldId,
-        title: BROKEN_BRIDGE_LEVEL.name,
+        levelId: level.id,
+        levelNumber: level.levelNumber,
+        worldId: level.worldId,
+        title: level.name,
         layout: {
-          ...BROKEN_BRIDGE_LEVEL.layout,
-          playerSpawn: { ...BROKEN_BRIDGE_LEVEL.layout.playerSpawn },
-          safeWestBankAnchor: {
-            ...BROKEN_BRIDGE_LEVEL.layout.safeWestBankAnchor,
-          },
-          safeEastBankAnchor: {
-            ...BROKEN_BRIDGE_LEVEL.layout.safeEastBankAnchor,
-          },
-          landmarks: BROKEN_BRIDGE_LEVEL.layout.landmarks.map((l) => ({
+          ...level.layout,
+          playerSpawn: { ...level.layout.playerSpawn },
+          safeWestBankAnchor: { ...level.layout.safeWestBankAnchor },
+          safeEastBankAnchor: { ...level.layout.safeEastBankAnchor },
+          landmarks: level.layout.landmarks.map((l) => ({
             ...l,
             position: { ...l.position },
           })),
         },
         objects: initialObjects,
-        energyWells: BROKEN_BRIDGE_LEVEL.energyWells.map((w) => ({
+        energyWells: level.energyWells.map((w) => ({
           ...w,
           position: { ...w.position },
         })),
@@ -938,7 +974,7 @@ export class TimeThiefEngine implements GameEnginePort {
         JSON.stringify(worldProgress),
       ) as WorldProgressState,
       tutorial,
-      selectedEnding: null,
+      selectedEnding,
       eventHistory: this.eventHistory.getEvents(),
       completionInfo: null,
     };
@@ -946,72 +982,6 @@ export class TimeThiefEngine implements GameEnginePort {
     return {
       state: sessionState,
       events: tutorialEvents,
-    };
-  }
-
-  private recordLevel1Completion(
-    worldProgress: WorldProgressState,
-    completionInfo: LevelCompletionInfo,
-    objectivesCompleted: number,
-    totalObjectives: number,
-  ): WorldProgressState {
-    const existingRecord = worldProgress.levels[MVP_LEVEL_ID];
-    const stars = completionInfo.starsEarned ?? 1;
-    const prevStars = existingRecord?.stars ?? 0;
-    const bestStars = stars > prevStars ? stars : prevStars;
-
-    const prevEnergy = existingRecord?.bestRemainingEnergy;
-    const bestRemainingEnergy =
-      prevEnergy === null || prevEnergy === undefined
-        ? completionInfo.energyRemaining
-        : Math.max(prevEnergy, completionInfo.energyRemaining);
-
-    const prevMs = existingRecord?.bestCompletionMs;
-    const bestCompletionMs =
-      prevMs === null || prevMs === undefined
-        ? completionInfo.elapsedMs
-        : Math.min(prevMs, completionInfo.elapsedMs);
-
-    const updatedWorld1 = worldProgress.worlds['world-1'];
-    const completedIds = updatedWorld1.completedLevelIds.includes(MVP_LEVEL_ID)
-      ? [...updatedWorld1.completedLevelIds]
-      : [...updatedWorld1.completedLevelIds, MVP_LEVEL_ID];
-
-    return {
-      ...worldProgress,
-      worlds: {
-        ...worldProgress.worlds,
-        'world-1': {
-          ...updatedWorld1,
-          completedLevelIds: completedIds,
-          completedLevelCount: completedIds.length,
-          completionPercentage: Math.round(
-            (completedIds.length / updatedWorld1.totalLevels) * 100,
-          ),
-          starsEarned: bestStars,
-        },
-      },
-      levels: {
-        ...worldProgress.levels,
-        [MVP_LEVEL_ID]: {
-          levelId: MVP_LEVEL_ID,
-          levelNumber: 1,
-          worldId: 'world-1',
-          status: 'COMPLETED',
-          stars: bestStars,
-          bestRemainingEnergy,
-          actionsTaken: completionInfo.totalActions,
-          bestCompletionMs,
-          objectivesCompleted,
-          totalObjectives,
-          collectiblesFound: completionInfo.collectiblesFound
-            ? [...completionInfo.collectiblesFound]
-            : [],
-          completedAtMs: completionInfo.completedAtMs,
-        },
-      },
-      totalCompletedLevels: completedIds.length,
-      overallCompletionPercentage: Math.round((completedIds.length / 25) * 100),
     };
   }
 }
