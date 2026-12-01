@@ -1,29 +1,165 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import { DARK_CHRONO_COLORS } from '../../shared';
+import {
+  Game3DBridgeProvider,
+  useGame3DBridge,
+  useGameSelector,
+  type Game3DBridge,
+} from '../bridge';
 import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
-import { LowPolyEnvironment } from '../environment/LowPolyEnvironment';
-import { PlaceholderPlayer } from '../player/PlaceholderPlayer';
+import { LEVEL1_PROPOSED_LAYOUT } from '../config/level1Layout';
+import { createDevMockBridge } from '../dev/devMockBridge';
+import { EnvironmentManager } from '../environment/EnvironmentManager';
+import { PlayerController } from '../player/PlayerController';
 
 export interface GameCanvasProps {
+  bridge?: Game3DBridge;
   children?: ReactNode;
+}
+
+function isEditableElementFocused(): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+  const active = document.activeElement;
+  if (!active) {
+    return false;
+  }
+  const tagName = active.tagName;
+  if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+    return true;
+  }
+  return active instanceof HTMLElement && active.isContentEditable;
+}
+
+function DevTimelineShortcuts({ enabled }: { enabled: boolean }) {
+  const bridge = useGame3DBridge();
+
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isEditableElementFocused()) {
+        return;
+      }
+      if (event.key === '1') {
+        bridge.requestTimelineChange('PAST');
+      } else if (event.key === '2') {
+        bridge.requestTimelineChange('PRESENT');
+      } else if (event.key === '3') {
+        bridge.requestTimelineChange('FUTURE');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [bridge, enabled]);
+
+  return null;
+}
+
+function GameSceneContent({
+  hasExternalBridge,
+  children,
+}: {
+  hasExternalBridge: boolean;
+  children?: ReactNode;
+}) {
+  const bridge = useGame3DBridge();
+  const sessionState = useGameSelector((s) => s);
+  const focusPosition = useGameSelector(
+    (s) => s?.tutorial?.cameraFocusPosition ?? null,
+  );
+  const warnedUnavailableRef = useRef(false);
+
+  const playerPositionRef = useRef(
+    new THREE.Vector3(
+      LEVEL1_PROPOSED_LAYOUT.playerSpawn.x,
+      LEVEL1_PROPOSED_LAYOUT.playerSpawn.y,
+      LEVEL1_PROPOSED_LAYOUT.playerSpawn.z,
+    ),
+  );
+  const playerGroupRef = useRef<THREE.Group | null>(null);
+
+  useEffect(() => {
+    const unsub = bridge.subscribeToErrors((error) => {
+      if (error.code === 'LOGIC_PORT_UNAVAILABLE' && !warnedUnavailableRef.current) {
+        warnedUnavailableRef.current = true;
+        console.warn('[GameCanvas] Logic port unavailable:', error.message);
+      }
+    });
+    return unsub;
+  }, [bridge]);
+
+  const isUnavailable =
+    hasExternalBridge && (!bridge.isReady() || sessionState === null);
+
+  useEffect(() => {
+    if (isUnavailable && !warnedUnavailableRef.current) {
+      warnedUnavailableRef.current = true;
+      console.warn(
+        '[GameCanvas] Passed bridge has null state or is not ready (LOGIC_PORT_UNAVAILABLE). Rendering safe empty scene.',
+      );
+    }
+  }, [isUnavailable]);
+
+  if (isUnavailable) {
+    return (
+      <>
+        <color attach="background" args={[DARK_CHRONO_COLORS.MAIN_BACKGROUND]} />
+        <ambientLight intensity={0.35} color={DARK_CHRONO_COLORS.MOON_SILVER} />
+        {children}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <DevTimelineShortcuts enabled={!hasExternalBridge && import.meta.env.DEV} />
+      <EnvironmentManager />
+      <PlayerController
+        playerPositionRef={playerPositionRef}
+        playerGroupRef={playerGroupRef}
+      />
+      <ThirdPersonCamera
+        followTargetRef={playerPositionRef}
+        ignoreRootRef={playerGroupRef}
+        focusPosition={focusPosition}
+      />
+      {children}
+    </>
+  );
 }
 
 /**
  * Reusable React Three Fiber <Canvas> host for TIME THIEF 3D scenes.
- * Renders the baseline Dark Chrono low-poly world, third-person camera, and placeholder player.
+ * Uses the provided Game3DBridge, or falls back to the DEV-ONLY mock bridge when omitted.
  */
-export function GameCanvas({ children }: GameCanvasProps) {
+export function GameCanvas({ bridge, children }: GameCanvasProps) {
+  const devFallbackBridge = useMemo(
+    () => (bridge ? null : createDevMockBridge()),
+    [bridge],
+  );
+  const activeBridge = bridge ?? devFallbackBridge!;
+
   return (
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 50, near: 0.1, far: 150, position: [0, 4.5, 8.5] }}
+      camera={{ fov: 50, near: 0.1, far: 150, position: [-14, 5.5, 9] }}
       style={{ width: '100%', height: '100%', display: 'block' }}
     >
-      <LowPolyEnvironment />
-      <PlaceholderPlayer position={[0, 0, 0]} />
-      <ThirdPersonCamera target={[0, 1.2, 0]} />
-      {children}
+      <Game3DBridgeProvider bridge={activeBridge}>
+        <GameSceneContent hasExternalBridge={Boolean(bridge)}>
+          {children}
+        </GameSceneContent>
+      </Game3DBridgeProvider>
     </Canvas>
   );
 }
