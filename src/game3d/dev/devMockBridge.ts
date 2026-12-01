@@ -14,14 +14,20 @@ import type {
 } from '../../bridge';
 import type {
   CharacterId,
+  ChronoActionFailureReason,
   ChronoActionRequest,
   ChronoActionResult,
+  EraObjectState,
   GameEvent,
   GameEventMetadata,
   GameSessionState,
+  LevelCompletionInfo,
   SingleWorldProgress,
   TimelineEra,
   TimelineTransition,
+  TutorialState,
+  TutorialStepDefinition,
+  TutorialStepNumber,
   WorldId,
   WorldObject,
   WorldObjectId,
@@ -29,14 +35,17 @@ import type {
 } from '../../shared';
 import {
   CHRONO_CORE_MAX_ENERGY,
+  CHRONO_EXTRACT_COST,
   CHRONO_FRAGMENT_IDS,
   CHRONO_MAX_HELD_CHARGES,
+  CHRONO_TRANSFER_COST,
   DEFAULT_CHARACTER_ID,
   DEFAULT_TIMELINE_ERA,
   MVP_LEVEL_ID,
   TIMELINE_ERA_ORDER,
   TIMELINE_SWITCH_COST,
   TIMELINE_YEARS,
+  TUTORIAL_TOTAL_STEPS,
   WORLD_IDS,
 } from '../../shared';
 import type { Game3DBridge } from '../bridge';
@@ -55,12 +64,173 @@ export type DevMockExtensionHandler = (
 
 export interface DevMockBridgeOptions {
   initialEra?: TimelineEra;
+  enableTutorial?: boolean;
   onUnsupportedCommand?: DevMockExtensionHandler;
 }
 
 export interface DevMockBridge extends Game3DBridge {
   startLevel(levelId?: string, characterId?: CharacterId): BridgeCommandResponse;
   restartLevel(): BridgeCommandResponse;
+}
+
+const TUTORIAL_STEPS: readonly TutorialStepDefinition[] = [
+  {
+    stepNumber: 1,
+    id: 'INTRODUCTION',
+    title: 'Welcome, Time Traveler',
+    message:
+      'Your journey begins here. The bridge ahead has collapsed, and the river blocks your path.',
+    highlightedUIControl: 'CONTINUE_BUTTON',
+    highlightedObjectId: 'river-bridge',
+    cameraFocusPosition: { ...LEVEL1_PROPOSED_OBJECT_POSITIONS['river-bridge'] },
+    requiredAction: 'CLICK_CONTINUE',
+    expectedEvent: 'UI_CONTINUE',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Click Continue to begin the Chrono Guide.',
+  },
+  {
+    stepNumber: 2,
+    id: 'INTRODUCE_CHRONO_CORE',
+    title: 'The Chrono Core',
+    message:
+      'This is the Chrono Core. It allows you to extract and transfer time between objects.',
+    highlightedUIControl: 'CHRONO_CORE_HUD',
+    highlightedObjectId: null,
+    cameraFocusPosition: null,
+    requiredAction: 'CLICK_CONTINUE',
+    expectedEvent: 'UI_CONTINUE',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Click Continue to inspect your Chrono Core.',
+  },
+  {
+    stepNumber: 3,
+    id: 'EXTRACT_TIME',
+    title: 'Extract Time',
+    message:
+      'Some objects contain stored time. Approach the highlighted tree and press E (Extract Time).',
+    highlightedUIControl: 'EXTRACT_BUTTON',
+    highlightedObjectId: 'mature-tree',
+    cameraFocusPosition: { ...LEVEL1_PROPOSED_OBJECT_POSITIONS['mature-tree'] },
+    requiredAction: 'EXTRACT_TIME',
+    expectedEvent: 'CHRONO_ACTION_EXTRACT',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Extract Growth Time from the Mature Tree first.',
+  },
+  {
+    stepNumber: 4,
+    id: 'TRANSFER_TIME',
+    title: 'Transfer Time',
+    message: 'Now transfer the collected time to the riverbank seed (press F).',
+    highlightedUIControl: 'TRANSFER_BUTTON',
+    highlightedObjectId: 'seed-plot',
+    cameraFocusPosition: { ...LEVEL1_PROPOSED_OBJECT_POSITIONS['seed-plot'] },
+    requiredAction: 'TRANSFER_TIME',
+    expectedEvent: 'CHRONO_ACTION_TRANSFER',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Transfer your held Growth Time into the Seed Plot.',
+  },
+  {
+    stepNumber: 5,
+    id: 'TIMELINE_SWITCHING',
+    title: 'Switch Timeline',
+    message: 'Your actions can change the future. Switch to FUTURE (2126).',
+    highlightedUIControl: 'TIMELINE_FUTURE',
+    highlightedObjectId: null,
+    cameraFocusPosition: null,
+    requiredAction: 'SWITCH_TIMELINE',
+    expectedEvent: 'TIMELINE_CHANGED_FUTURE',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Switch timelines to FUTURE (2126).',
+  },
+  {
+    stepNumber: 6,
+    id: 'DISCOVER_RESULT',
+    title: 'Discover the Result',
+    message:
+      'Look what you have created! Your action in the past has grown a giant root bridge.',
+    highlightedUIControl: 'CONTINUE_BUTTON',
+    highlightedObjectId: 'river-bridge',
+    cameraFocusPosition: { ...LEVEL1_PROPOSED_OBJECT_POSITIONS['river-bridge'] },
+    requiredAction: 'CLICK_CONTINUE',
+    expectedEvent: 'UI_CONTINUE',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Click Continue once you have observed the root bridge.',
+  },
+  {
+    stepNumber: 7,
+    id: 'CROSS_BRIDGE',
+    title: 'Cross the Bridge',
+    message: 'The path is ready. Follow the roots across the river.',
+    highlightedUIControl: 'CROSS_BRIDGE_BUTTON',
+    highlightedObjectId: 'river-bridge',
+    cameraFocusPosition: { ...LEVEL1_PROPOSED_OBJECT_POSITIONS['river-bridge'] },
+    requiredAction: 'CROSS_BRIDGE',
+    expectedEvent: 'GUIDED_MOVEMENT_ARRIVED',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Cross the giant root bridge to reach the East Bank.',
+  },
+  {
+    stepNumber: 8,
+    id: 'ACTIVATE_CHRONO_ANCHOR',
+    title: 'Activate Chrono Anchor',
+    message:
+      'Every journey through time leaves an impact. Activate the Chrono Anchor to complete your mission.',
+    highlightedUIControl: 'ACTIVATE_ANCHOR_BUTTON',
+    highlightedObjectId: 'chrono-anchor',
+    cameraFocusPosition: { ...LEVEL1_PROPOSED_OBJECT_POSITIONS['chrono-anchor'] },
+    requiredAction: 'ACTIVATE_ANCHOR',
+    expectedEvent: 'PUZZLE_COMPLETED',
+    dimUnrelatedUI: true,
+    wrongActionHint: 'Activate the Chrono Anchor on the East Bank.',
+  },
+  {
+    stepNumber: 9,
+    id: 'TUTORIAL_COMPLETION',
+    title: 'Mission Completed',
+    message: 'The Broken Bridge is restored. Level 2 is now unlocked.',
+    highlightedUIControl: 'CONTINUE_TO_LEVEL_2',
+    highlightedObjectId: null,
+    cameraFocusPosition: null,
+    requiredAction: 'FINISH_TUTORIAL',
+    expectedEvent: 'UI_CONTINUE',
+    dimUnrelatedUI: false,
+    wrongActionHint: 'Tutorial complete.',
+  },
+];
+
+function buildTutorialState(
+  stepNumber: TutorialStepNumber,
+  feedbackMessage: string | null = null,
+): TutorialState {
+  const step = TUTORIAL_STEPS[stepNumber - 1] ?? TUTORIAL_STEPS[0]!;
+  const completedSteps = TUTORIAL_STEPS.slice(0, stepNumber - 1).map((s) => s.id);
+  const isFinal = stepNumber === 9;
+
+  return {
+    isActive: !isFinal,
+    levelId: MVP_LEVEL_ID,
+    status: isFinal ? 'COMPLETED' : 'IN_PROGRESS',
+    currentStepNumber: step.stepNumber,
+    currentStepId: step.id,
+    totalSteps: TUTORIAL_TOTAL_STEPS,
+    completedSteps,
+    isSkipped: false,
+    isCompleted: isFinal,
+    highlightedUIControl: step.highlightedUIControl,
+    highlightedObjectId: step.highlightedObjectId,
+    cameraFocusPosition: step.cameraFocusPosition
+      ? { ...step.cameraFocusPosition }
+      : null,
+    requiredAction: step.requiredAction,
+    expectedEvent: step.expectedEvent,
+    dimUnrelatedUI: step.dimUnrelatedUI,
+    instructionTitle: step.title,
+    instructionMessage: step.message,
+    feedbackMessage,
+    progressRatio: step.stepNumber / TUTORIAL_TOTAL_STEPS,
+    canSkip: true,
+    replayEnabled: true,
+  };
 }
 
 function createLevel1Objects(): Record<WorldObjectId, WorldObject> {
@@ -315,6 +485,7 @@ function createInitialSessionState(
   levelId: string = MVP_LEVEL_ID,
   characterId: CharacterId = DEFAULT_CHARACTER_ID,
   initialEra: TimelineEra = DEFAULT_TIMELINE_ERA,
+  enableTutorial = false,
 ): GameSessionState {
   const now = Date.now();
   return {
@@ -398,7 +569,7 @@ function createInitialSessionState(
       totalActionsTaken: 0,
     },
     worldProgress: createInitialWorldProgress(),
-    tutorial: null,
+    tutorial: enableTutorial ? buildTutorialState(1) : null,
     selectedEnding: null,
     eventHistory: [],
     completionInfo: null,
@@ -407,13 +578,17 @@ function createInitialSessionState(
 
 /**
  * Creates a standalone DEV-ONLY mock implementation of Game3DBridge for Level 1.
+ * Defaults to free-play mode (`tutorial: null`); pass `{ enableTutorial: true }` or
+ * dispatch `REPLAY_TUTORIAL` to test the strict 9-step Chrono Guide flow.
  */
 export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMockBridge {
   const initialEra = options.initialEra ?? DEFAULT_TIMELINE_ERA;
+  const initialTutorial = options.enableTutorial ?? false;
   let state: GameSessionState = createInitialSessionState(
     MVP_LEVEL_ID,
     DEFAULT_CHARACTER_ID,
     initialEra,
+    initialTutorial,
   );
   let sequence = 0;
 
@@ -437,23 +612,38 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
     }
   };
 
-  const emitEvent = (event: GameEvent, nextState: GameSessionState): void => {
+  const commitWithEvents = (
+    nextState: GameSessionState,
+    events: readonly GameEvent[],
+  ): void => {
     state = {
       ...nextState,
-      eventHistory: [...nextState.eventHistory, event],
+      eventHistory: [...nextState.eventHistory, ...events],
     };
     for (const listener of stateListeners) {
       listener(state);
     }
-    for (const listener of eventListeners) {
-      listener(event, state);
+    for (const event of events) {
+      for (const listener of eventListeners) {
+        listener(event, state);
+      }
     }
   };
 
-  const rejectCommand = (
+  const rejectCommand = <TData = unknown>(
     commandType: BridgeCommand['type'],
     message: string,
-  ): BridgeCommandResponse => {
+    updateFeedback = false,
+  ): BridgeCommandResponse<TData> => {
+    if (updateFeedback && state.tutorial?.isActive) {
+      notifyState({
+        ...state,
+        tutorial: {
+          ...state.tutorial,
+          feedbackMessage: message,
+        },
+      });
+    }
     const error: BridgeError = {
       code: 'ACTION_REJECTED',
       message,
@@ -482,18 +672,370 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
     data,
   });
 
-  const handleExtension = (command: BridgeCommand): BridgeCommandResponse | null => {
-    if (!options.onUnsupportedCommand) {
-      return null;
+  const advanceTutorialFromStep = (
+    current: TutorialState,
+    completedStepNumber: TutorialStepNumber,
+    nextStepNumber: TutorialStepNumber,
+    eventsOut: GameEvent[],
+  ): TutorialState => {
+    const completedStep = TUTORIAL_STEPS[completedStepNumber - 1]!;
+    eventsOut.push({
+      type: 'TUTORIAL_STEP_COMPLETED',
+      metadata: nextMetadata(),
+      stepNumber: completedStepNumber,
+      stepId: completedStep.id,
+    });
+    const nextTut = buildTutorialState(nextStepNumber);
+    eventsOut.push({
+      type: 'TUTORIAL_STEP_STARTED',
+      metadata: nextMetadata(),
+      stepNumber: nextTut.currentStepNumber,
+      stepId: nextTut.currentStepId,
+    });
+    if (nextStepNumber === 9) {
+      eventsOut.push({
+        type: 'TUTORIAL_COMPLETED',
+        metadata: nextMetadata(),
+        levelId: current.levelId,
+      });
     }
-    return options.onUnsupportedCommand(
-      command,
-      state,
-      (event) => {
-        emitEvent(event, state);
+    return nextTut;
+  };
+
+  const handleChronoAction = (
+    request: ChronoActionRequest,
+  ): BridgeCommandResponse<ChronoActionResult> => {
+    const commandType = request.action;
+    const obj = state.level.objects[request.targetObjectId];
+    if (!obj) {
+      const failure: ChronoActionResult = {
+        success: false,
+        action: request.action,
+        targetObjectId: request.targetObjectId,
+        era: request.era,
+        reason: 'OBJECT_NOT_FOUND',
+        message: 'Target object was not found in this level.',
+      };
+      return {
+        ...rejectCommand<ChronoActionResult>(commandType, failure.message),
+        data: failure,
+      } as BridgeCommandResponse<ChronoActionResult>;
+    }
+
+    if (request.era !== state.timeline.activeEra) {
+      const failure: ChronoActionResult = {
+        success: false,
+        action: request.action,
+        targetObjectId: request.targetObjectId,
+        era: request.era,
+        reason: 'WRONG_TIMELINE',
+        message: 'Action era does not match active timeline.',
+      };
+      return {
+        ...rejectCommand<ChronoActionResult>(commandType, failure.message),
+      };
+    }
+
+    // Tutorial step guard
+    if (state.tutorial?.isActive) {
+      const tut = state.tutorial;
+      const expectedStepAction =
+        request.action === 'EXTRACT_TIME' ? 'EXTRACT_TIME' : 'TRANSFER_TIME';
+      if (
+        tut.requiredAction !== expectedStepAction ||
+        (tut.highlightedObjectId && tut.highlightedObjectId !== request.targetObjectId)
+      ) {
+        const stepDef = TUTORIAL_STEPS[tut.currentStepNumber - 1]!;
+        return rejectCommand(commandType, stepDef.wrongActionHint, true);
+      }
+    }
+
+    const eraState = obj.statesByEra[request.era];
+    const failWithReason = (
+      reason: ChronoActionFailureReason,
+      message: string,
+    ): BridgeCommandResponse<ChronoActionResult> => {
+      void reason;
+      return rejectCommand<ChronoActionResult>(commandType, message);
+    };
+
+    if (request.action === 'EXTRACT_TIME') {
+      if (state.chronoCore.heldCharge !== null) {
+        return failWithReason(
+          'CHARGE_SLOT_FULL',
+          'Chrono Core already holds a time charge. Transfer it first.',
+        );
+      }
+      if (state.chronoCore.currentEnergy < CHRONO_EXTRACT_COST) {
+        return failWithReason('INSUFFICIENT_ENERGY', 'Insufficient Chrono Energy.');
+      }
+      if (!eraState.canExtractTime || !eraState.extractableEssence) {
+        return failWithReason(
+          'OBJECT_NOT_ELIGIBLE',
+          `${obj.name} has no extractable time in ${request.era}.`,
+        );
+      }
+
+      const essence = eraState.extractableEssence;
+      const nextEnergy = state.chronoCore.currentEnergy - CHRONO_EXTRACT_COST;
+      const nextPastState: EraObjectState = {
+        ...eraState,
+        stateKey: 'DEPLETED_TREE',
+        description: 'A depleted ancient tree whose growth time was extracted.',
+        canExtractTime: false,
+        extractableEssence: null,
+        treeGrowthState: 'DEPLETED_TREE',
+      };
+      const nextPresentState: EraObjectState = {
+        ...obj.statesByEra.PRESENT,
+        stateKey: 'DEPLETED_TREE',
+        description: 'A withered trunk left behind after time extraction.',
+        treeGrowthState: 'DEPLETED_TREE',
+      };
+
+      const nextObj: WorldObject = {
+        ...obj,
+        statesByEra: {
+          ...obj.statesByEra,
+          [request.era]: nextPastState,
+          PRESENT: nextPresentState,
+        },
+      };
+
+      const events: GameEvent[] = [
+        {
+          type: 'OBJECT_STATE_CHANGED',
+          metadata: nextMetadata(),
+          objectId: obj.id,
+          era: request.era,
+          previousStateKey: eraState.stateKey,
+          nextState: nextPastState,
+          causedByAction: true,
+        },
+        {
+          type: 'CHRONO_ACTION',
+          metadata: nextMetadata(),
+          action: 'EXTRACT_TIME',
+          era: request.era,
+          targetObjectId: obj.id,
+          essence,
+          energySpent: CHRONO_EXTRACT_COST,
+          remainingEnergy: nextEnergy,
+          summary: `Extracted ${essence} from ${obj.name} in ${TIMELINE_YEARS[request.era]}.`,
+        },
+      ];
+
+      let nextTutorial = state.tutorial;
+      if (nextTutorial?.isActive && nextTutorial.currentStepId === 'EXTRACT_TIME') {
+        nextTutorial = advanceTutorialFromStep(nextTutorial, 3, 4, events);
+      }
+
+      const nextState: GameSessionState = {
+        ...state,
+        chronoCore: {
+          ...state.chronoCore,
+          currentEnergy: nextEnergy,
+          heldCharge: {
+            essence,
+            sourceObjectId: obj.id,
+            extractedFromEra: request.era,
+            extractedAtMs: Date.now(),
+          },
+        },
+        level: {
+          ...state.level,
+          objects: {
+            ...state.level.objects,
+            [obj.id]: nextObj,
+          },
+          puzzle: {
+            ...state.level.puzzle,
+            objectives: state.level.puzzle.objectives.map((o) =>
+              o.id === 'extract-mature-tree' ? { ...o, completed: true } : o,
+            ),
+          },
+        },
+        progress: {
+          ...state.progress,
+          totalActionsTaken: state.progress.totalActionsTaken + 1,
+        },
+        tutorial: nextTutorial,
+      };
+
+      const resultData: ChronoActionResult = {
+        success: true,
+        action: 'EXTRACT_TIME',
+        targetObjectId: obj.id,
+        era: request.era,
+        energySpent: CHRONO_EXTRACT_COST,
+        remainingEnergy: nextEnergy,
+        transferredEssence: essence,
+        message: 'Extracted Growth Time.',
+      };
+
+      commitWithEvents(nextState, events);
+      return okResponse(commandType, events, resultData);
+    }
+
+    // TRANSFER_TIME
+    if (!state.chronoCore.heldCharge) {
+      return failWithReason(
+        'NO_HELD_CHARGE',
+        'No held time charge. Extract time first.',
+      );
+    }
+    if (state.chronoCore.currentEnergy < CHRONO_TRANSFER_COST) {
+      return failWithReason('INSUFFICIENT_ENERGY', 'Insufficient Chrono Energy.');
+    }
+    if (!eraState.canReceiveTime || !eraState.acceptedEssence) {
+      return failWithReason(
+        'OBJECT_NOT_ELIGIBLE',
+        `${obj.name} cannot receive time in ${request.era}.`,
+      );
+    }
+    if (state.chronoCore.heldCharge.essence !== eraState.acceptedEssence) {
+      return failWithReason('INCOMPATIBLE_ESSENCE', 'Held time essence is incompatible.');
+    }
+
+    const essence = state.chronoCore.heldCharge.essence;
+    const nextEnergy = state.chronoCore.currentEnergy - CHRONO_TRANSFER_COST;
+
+    const infusedPastState: EraObjectState = {
+      ...eraState,
+      stateKey: 'INFUSED_SPROUT',
+      description: 'An energized sprout pulsing with extracted growth time.',
+      canReceiveTime: false,
+      acceptedEssence: null,
+      treeGrowthState: 'INFUSED_SPROUT',
+    };
+    const youngPresentState: EraObjectState = {
+      ...obj.statesByEra.PRESENT,
+      stateKey: 'YOUNG_TREE',
+      description: 'A sturdy young tree thriving on the West Bank in 2026.',
+      isSolid: true,
+      isWalkable: false,
+      treeGrowthState: 'YOUNG_TREE',
+    };
+    const giantFutureState: EraObjectState = {
+      ...obj.statesByEra.FUTURE,
+      stateKey: 'GIANT_TREE_ROOT_BRIDGE',
+      description: 'A towering ancient tree whose roots stretch across the river.',
+      isSolid: true,
+      isWalkable: false,
+      treeGrowthState: 'GIANT_TREE_ROOT_BRIDGE',
+    };
+
+    const updatedSeedObj: WorldObject = {
+      ...obj,
+      statesByEra: {
+        PAST: infusedPastState,
+        PRESENT: youngPresentState,
+        FUTURE: giantFutureState,
       },
-      (nextState) => notifyState(nextState),
-    );
+    };
+
+    const bridgeObj = state.level.objects['river-bridge'];
+    const nextObjects: Record<WorldObjectId, WorldObject> = {
+      ...state.level.objects,
+      [obj.id]: updatedSeedObj,
+    };
+
+    const events: GameEvent[] = [
+      {
+        type: 'OBJECT_STATE_CHANGED',
+        metadata: nextMetadata(),
+        objectId: obj.id,
+        era: request.era,
+        previousStateKey: eraState.stateKey,
+        nextState: infusedPastState,
+        causedByAction: true,
+      },
+    ];
+
+    if (bridgeObj) {
+      const prevFutureBridge = bridgeObj.statesByEra.FUTURE;
+      const nextFutureBridge: EraObjectState = {
+        ...prevFutureBridge,
+        stateKey: 'TRAVERSABLE_ROOTS',
+        description: 'Massive living roots form a solid crossing over the river.',
+        isVisible: true,
+        isSolid: false,
+        isWalkable: true,
+        bridgeState: 'TRAVERSABLE_ROOTS',
+      };
+      nextObjects['river-bridge'] = {
+        ...bridgeObj,
+        statesByEra: {
+          ...bridgeObj.statesByEra,
+          FUTURE: nextFutureBridge,
+        },
+      };
+      events.push({
+        type: 'OBJECT_STATE_CHANGED',
+        metadata: nextMetadata(),
+        objectId: 'river-bridge',
+        era: 'FUTURE',
+        previousStateKey: prevFutureBridge.stateKey,
+        nextState: nextFutureBridge,
+        causedByAction: true,
+      });
+    }
+
+    events.push({
+      type: 'CHRONO_ACTION',
+      metadata: nextMetadata(),
+      action: 'TRANSFER_TIME',
+      era: request.era,
+      targetObjectId: obj.id,
+      essence,
+      energySpent: CHRONO_TRANSFER_COST,
+      remainingEnergy: nextEnergy,
+      summary: `Transferred ${essence} to ${obj.name} in ${TIMELINE_YEARS[request.era]}.`,
+    });
+
+    let nextTutorial = state.tutorial;
+    if (nextTutorial?.isActive && nextTutorial.currentStepId === 'TRANSFER_TIME') {
+      nextTutorial = advanceTutorialFromStep(nextTutorial, 4, 5, events);
+    }
+
+    const nextState: GameSessionState = {
+      ...state,
+      chronoCore: {
+        ...state.chronoCore,
+        currentEnergy: nextEnergy,
+        heldCharge: null,
+      },
+      level: {
+        ...state.level,
+        objects: nextObjects,
+        puzzle: {
+          ...state.level.puzzle,
+          futureRouteReady: true,
+          objectives: state.level.puzzle.objectives.map((o) =>
+            o.id === 'infuse-seed-plot' ? { ...o, completed: true } : o,
+          ),
+        },
+      },
+      progress: {
+        ...state.progress,
+        totalActionsTaken: state.progress.totalActionsTaken + 1,
+      },
+      tutorial: nextTutorial,
+    };
+
+    const resultData: ChronoActionResult = {
+      success: true,
+      action: 'TRANSFER_TIME',
+      targetObjectId: obj.id,
+      era: request.era,
+      energySpent: CHRONO_TRANSFER_COST,
+      remainingEnergy: nextEnergy,
+      transferredEssence: essence,
+      message: 'Transferred Growth Time into Seed Plot.',
+    };
+
+    commitWithEvents(nextState, events);
+    return okResponse(commandType, events, resultData);
   };
 
   const dispatchCommand = (command: BridgeCommand): BridgeCommandResponse => {
@@ -503,6 +1045,7 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
           command.levelId,
           command.characterId ?? DEFAULT_CHARACTER_ID,
           initialEra,
+          initialTutorial,
         );
         notifyState(nextState);
         return okResponse(command.type);
@@ -512,6 +1055,7 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
           state.level.levelId,
           state.player.characterId,
           initialEra,
+          Boolean(state.tutorial),
         );
         notifyState(nextState);
         return okResponse(command.type);
@@ -520,6 +1064,14 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
         if (command.targetEra === state.timeline.activeEra) {
           return okResponse(command.type);
         }
+        if (state.tutorial?.isActive) {
+          const tut = state.tutorial;
+          if (tut.requiredAction !== 'SWITCH_TIMELINE' || command.targetEra !== 'FUTURE') {
+            const stepDef = TUTORIAL_STEPS[tut.currentStepNumber - 1]!;
+            return rejectCommand(command.type, stepDef.wrongActionHint, true);
+          }
+        }
+
         const fromEra = state.timeline.activeEra;
         const toEra = command.targetEra;
         const transition: TimelineTransition = {
@@ -530,11 +1082,23 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
           energyCost: TIMELINE_SWITCH_COST,
           timestampMs: Date.now(),
         };
-        const event: GameEvent = {
-          type: 'TIMELINE_CHANGED',
-          metadata: nextMetadata(),
-          transition,
-        };
+        const events: GameEvent[] = [
+          {
+            type: 'TIMELINE_CHANGED',
+            metadata: nextMetadata(),
+            transition,
+          },
+        ];
+
+        let nextTutorial = state.tutorial;
+        if (
+          nextTutorial?.isActive &&
+          nextTutorial.currentStepId === 'TIMELINE_SWITCHING' &&
+          toEra === 'FUTURE'
+        ) {
+          nextTutorial = advanceTutorialFromStep(nextTutorial, 5, 6, events);
+        }
+
         const nextState: GameSessionState = {
           ...state,
           timeline: {
@@ -544,10 +1108,23 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
             switchCount: state.timeline.switchCount + 1,
             lastTransition: transition,
           },
+          tutorial: nextTutorial,
         };
-        emitEvent(event, nextState);
-        return okResponse(command.type, [event]);
+        commitWithEvents(nextState, events);
+        return okResponse(command.type, events);
       }
+      case 'EXTRACT_TIME':
+        return handleChronoAction({
+          action: 'EXTRACT_TIME',
+          targetObjectId: command.targetObjectId,
+          era: command.era ?? state.timeline.activeEra,
+        });
+      case 'TRANSFER_TIME':
+        return handleChronoAction({
+          action: 'TRANSFER_TIME',
+          targetObjectId: command.targetObjectId,
+          era: command.era ?? state.timeline.activeEra,
+        });
       case 'UPDATE_PLAYER_POSITION': {
         const nextState: GameSessionState = {
           ...state,
@@ -598,28 +1175,239 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
         notifyState(nextState);
         return okResponse(command.type);
       }
-      case 'EXTRACT_TIME':
-      case 'TRANSFER_TIME':
-      case 'ACTIVATE_ANCHOR':
-      case 'COLLECT_ENERGY_WELL':
-      case 'ADVANCE_TUTORIAL':
-      case 'SKIP_TUTORIAL':
-      case 'REPLAY_TUTORIAL':
+      case 'COLLECT_ENERGY_WELL': {
+        const well = state.level.energyWells.find(
+          (w) =>
+            w.id === command.energyWellId &&
+            w.era === state.timeline.activeEra &&
+            !w.consumed,
+        );
+        if (!well) {
+          return rejectCommand(
+            command.type,
+            'Energy well is unavailable or already consumed.',
+          );
+        }
+        const nextEnergy = Math.min(
+          state.chronoCore.maxEnergy,
+          state.chronoCore.currentEnergy + well.rechargeAmount,
+        );
+        const events: GameEvent[] = [
+          {
+            type: 'ENERGY_WELL_COLLECTED',
+            metadata: nextMetadata(),
+            energyWellId: well.id,
+            era: state.timeline.activeEra,
+            rechargeAmount: well.rechargeAmount,
+            remainingEnergy: nextEnergy,
+          },
+        ];
+        const nextState: GameSessionState = {
+          ...state,
+          chronoCore: {
+            ...state.chronoCore,
+            currentEnergy: nextEnergy,
+          },
+          level: {
+            ...state.level,
+            energyWells: state.level.energyWells.map((w) =>
+              w.id === well.id ? { ...w, consumed: true } : w,
+            ),
+          },
+        };
+        commitWithEvents(nextState, events);
+        return okResponse(command.type, events);
+      }
+      case 'ACTIVATE_ANCHOR': {
+        if (command.targetObjectId !== 'chrono-anchor') {
+          return rejectCommand(
+            command.type,
+            'Only the Chrono Anchor can be activated to complete the level.',
+          );
+        }
+        if (state.timeline.activeEra !== 'FUTURE') {
+          return rejectCommand(
+            command.type,
+            'Switch to FUTURE (2126) to activate the Chrono Anchor.',
+            true,
+          );
+        }
+        if (!state.level.puzzle.futureRouteReady) {
+          return rejectCommand(
+            command.type,
+            'Restore the giant root bridge before activating the Chrono Anchor.',
+            true,
+          );
+        }
+        if (
+          state.tutorial?.isActive &&
+          state.tutorial.requiredAction !== 'ACTIVATE_ANCHOR'
+        ) {
+          const stepDef = TUTORIAL_STEPS[state.tutorial.currentStepNumber - 1]!;
+          return rejectCommand(command.type, stepDef.wrongActionHint, true);
+        }
+
+        const now = Date.now();
+        const completion: LevelCompletionInfo = {
+          levelId: state.level.levelId,
+          levelTitle: state.level.title,
+          completedAtMs: now,
+          elapsedMs: Math.max(0, now - state.progress.startedAtMs),
+          energyUsed: state.chronoCore.maxEnergy - state.chronoCore.currentEnergy,
+          energyRemaining: state.chronoCore.currentEnergy,
+          timelineSwitches: state.timeline.switchCount,
+          totalActions: state.progress.totalActionsTaken + 1,
+          starsEarned: state.chronoCore.currentEnergy >= 50 ? 3 : 2,
+          impactEntries: [
+            {
+              era: 'PAST',
+              year: 1920,
+              headline: 'Transferred Growth Time',
+              beforeState: 'Dormant Seed',
+              afterState: 'Infused Sprout',
+            },
+            {
+              era: 'PRESENT',
+              year: 2026,
+              headline: 'Young Tree Took Root',
+              beforeState: 'Barren Bank',
+              afterState: 'Young Tree',
+            },
+            {
+              era: 'FUTURE',
+              year: 2126,
+              headline: 'Giant Root Bridge Formed',
+              beforeState: 'Ruined Crossing',
+              afterState: 'Traversable Roots',
+            },
+          ],
+        };
+
+        const events: GameEvent[] = [
+          {
+            type: 'PUZZLE_COMPLETED',
+            metadata: nextMetadata(),
+            completion,
+          },
+        ];
+
+        let nextTutorial = state.tutorial;
+        if (
+          nextTutorial?.isActive &&
+          nextTutorial.currentStepId === 'ACTIVATE_CHRONO_ANCHOR'
+        ) {
+          nextTutorial = advanceTutorialFromStep(nextTutorial, 8, 9, events);
+        }
+
+        const nextState: GameSessionState = {
+          ...state,
+          screen: 'COMPLETED',
+          level: {
+            ...state.level,
+            puzzle: {
+              ...state.level.puzzle,
+              status: 'SOLVED',
+              solvedAtMs: now,
+              objectives: state.level.puzzle.objectives.map((o) =>
+                o.id === 'activate-chrono-anchor' ? { ...o, completed: true } : o,
+              ),
+            },
+          },
+          progress: {
+            ...state.progress,
+            completedLevelIds: [state.level.levelId],
+            totalActionsTaken: state.progress.totalActionsTaken + 1,
+            elapsedMs: completion.elapsedMs,
+          },
+          completionInfo: completion,
+          tutorial: nextTutorial,
+        };
+
+        commitWithEvents(nextState, events);
+        return okResponse(command.type, events, completion);
+      }
+      case 'ADVANCE_TUTORIAL': {
+        if (!state.tutorial?.isActive) {
+          return rejectCommand(command.type, 'No active tutorial step to advance.');
+        }
+        const curr = state.tutorial.currentStepNumber;
+        const stepDef = TUTORIAL_STEPS[curr - 1]!;
+        if (
+          stepDef.requiredAction !== 'CLICK_CONTINUE' &&
+          stepDef.requiredAction !== 'CROSS_BRIDGE'
+        ) {
+          return rejectCommand(command.type, stepDef.wrongActionHint, true);
+        }
+        const nextStep = Math.min(9, curr + 1) as TutorialStepNumber;
+        const events: GameEvent[] = [];
+        const nextTut = advanceTutorialFromStep(state.tutorial, curr, nextStep, events);
+        commitWithEvents({ ...state, tutorial: nextTut }, events);
+        return okResponse(command.type, events);
+      }
+      case 'SKIP_TUTORIAL': {
+        if (!state.tutorial) {
+          return okResponse(command.type);
+        }
+        const events: GameEvent[] = [
+          {
+            type: 'TUTORIAL_SKIPPED',
+            metadata: nextMetadata(),
+            skippedAtStepNumber: state.tutorial.currentStepNumber,
+          },
+        ];
+        const nextState: GameSessionState = {
+          ...state,
+          tutorial: {
+            ...state.tutorial,
+            isActive: false,
+            isSkipped: true,
+            status: 'SKIPPED',
+            highlightedObjectId: null,
+            cameraFocusPosition: null,
+            feedbackMessage: null,
+          },
+        };
+        commitWithEvents(nextState, events);
+        return okResponse(command.type, events);
+      }
+      case 'REPLAY_TUTORIAL': {
+        const fresh = createInitialSessionState(
+          MVP_LEVEL_ID,
+          state.player.characterId,
+          'PAST',
+          true,
+        );
+        const events: GameEvent[] = [
+          {
+            type: 'TUTORIAL_STEP_STARTED',
+            metadata: nextMetadata(),
+            stepNumber: 1,
+            stepId: 'INTRODUCTION',
+          },
+        ];
+        commitWithEvents(fresh, events);
+        return okResponse(command.type, events);
+      }
       case 'SELECT_ENDING':
       case 'LOAD_SAVE_DATA': {
-        const extended = handleExtension(command);
-        if (extended) {
-          return extended;
+        if (options.onUnsupportedCommand) {
+          const extended = options.onUnsupportedCommand(
+            command,
+            state,
+            (event) => commitWithEvents(state, [event]),
+            (nextState) => notifyState(nextState),
+          );
+          if (extended) return extended;
         }
         return rejectCommand(
           command.type,
-          `DEV MOCK: ${command.type} is not enabled yet (awaiting next task / Member C logic).`,
+          `DEV MOCK: ${command.type} is outside Level 1 scope.`,
         );
       }
     }
   };
 
-  const bridge: DevMockBridge = {
+  return {
     isReady() {
       return true;
     },
@@ -671,6 +1459,4 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
       };
     },
   };
-
-  return bridge;
 }

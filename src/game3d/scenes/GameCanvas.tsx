@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { DARK_CHRONO_COLORS } from '../../shared';
 import {
@@ -9,10 +9,14 @@ import {
   type Game3DBridge,
 } from '../bridge';
 import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
+import { CONTROLS } from '../config/controls';
 import { LEVEL1_PROPOSED_LAYOUT } from '../config/level1Layout';
 import { createDevMockBridge } from '../dev/devMockBridge';
+import { EffectsManager } from '../effects/EffectsManager';
 import { EnvironmentManager } from '../environment/EnvironmentManager';
 import { PlayerController } from '../player/PlayerController';
+import { requestGuidedCrossing } from '../systems/guidedCrossing';
+import { InteractionSystem } from '../systems/InteractionSystem';
 
 export interface GameCanvasProps {
   bridge?: Game3DBridge;
@@ -34,7 +38,7 @@ function isEditableElementFocused(): boolean {
   return active instanceof HTMLElement && active.isContentEditable;
 }
 
-function DevTimelineShortcuts({ enabled }: { enabled: boolean }) {
+function DevShortcuts({ enabled }: { enabled: boolean }) {
   const bridge = useGame3DBridge();
 
   useEffect(() => {
@@ -43,15 +47,24 @@ function DevTimelineShortcuts({ enabled }: { enabled: boolean }) {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (isEditableElementFocused()) {
+      if (event.repeat || isEditableElementFocused()) {
         return;
       }
-      if (event.key === '1') {
+      if (event.key === CONTROLS.TIMELINE_PAST.key) {
         bridge.requestTimelineChange('PAST');
-      } else if (event.key === '2') {
+      } else if (event.key === CONTROLS.TIMELINE_PRESENT.key) {
         bridge.requestTimelineChange('PRESENT');
-      } else if (event.key === '3') {
+      } else if (event.key === CONTROLS.TIMELINE_FUTURE.key) {
         bridge.requestTimelineChange('FUTURE');
+      } else if (event.code === CONTROLS.GUIDED_CROSSING_DEV.code) {
+        requestGuidedCrossing();
+      } else if (event.code === CONTROLS.TUTORIAL_STEP_DEV.code) {
+        const tut = bridge.getState()?.tutorial;
+        if (!tut || !tut.isActive) {
+          bridge.dispatchCommand({ type: 'REPLAY_TUTORIAL' });
+        } else {
+          bridge.advanceTutorial();
+        }
       }
     };
 
@@ -60,6 +73,24 @@ function DevTimelineShortcuts({ enabled }: { enabled: boolean }) {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [bridge, enabled]);
+
+  return null;
+}
+
+function DevRendererStatsLogger({ enabled }: { enabled: boolean }) {
+  const { gl } = useThree();
+  const loggedRef = useRef(false);
+
+  useFrame(() => {
+    if (!enabled || loggedRef.current) {
+      return;
+    }
+    loggedRef.current = true;
+    const { calls, triangles } = gl.info.render;
+    console.info(
+      `[GameCanvas][DEV] renderer.info.render -> calls: ${calls}, triangles: ${triangles}`,
+    );
+  });
 
   return null;
 }
@@ -86,6 +117,7 @@ function GameSceneContent({
     ),
   );
   const playerGroupRef = useRef<THREE.Group | null>(null);
+  const isInputLockedRef = useRef(false);
 
   useEffect(() => {
     const unsub = bridge.subscribeToErrors((error) => {
@@ -121,11 +153,18 @@ function GameSceneContent({
 
   return (
     <>
-      <DevTimelineShortcuts enabled={!hasExternalBridge && import.meta.env.DEV} />
+      <DevShortcuts enabled={!hasExternalBridge && import.meta.env.DEV} />
+      <DevRendererStatsLogger enabled={import.meta.env.DEV} />
       <EnvironmentManager />
+      <InteractionSystem
+        playerPositionRef={playerPositionRef}
+        isInputLockedRef={isInputLockedRef}
+      />
+      <EffectsManager playerPositionRef={playerPositionRef} />
       <PlayerController
         playerPositionRef={playerPositionRef}
         playerGroupRef={playerGroupRef}
+        isInputLockedRef={isInputLockedRef}
       />
       <ThirdPersonCamera
         followTargetRef={playerPositionRef}

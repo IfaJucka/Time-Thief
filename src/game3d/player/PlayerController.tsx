@@ -16,15 +16,21 @@ import {
   resolveMovement,
   type Collider2D,
 } from '../systems/collision';
+import {
+  buildGuidedCrossingPath,
+  subscribeGuidedCrossingRequests,
+} from '../systems/guidedCrossing';
 import { PlayerModel } from './PlayerModel';
 import { usePlayerInput } from './usePlayerInput';
 
 const PLAYER_MOVE_SPEED = 5.5;
+const GUIDED_MOVE_SPEED = 4.2;
 const ROTATION_LERP_SPEED = 12;
 
 export interface PlayerControllerProps {
   playerPositionRef: RefObject<THREE.Vector3>;
   playerGroupRef: RefObject<THREE.Group | null>;
+  isInputLockedRef?: RefObject<boolean>;
 }
 
 function shortestAngleLerp(current: number, target: number, alpha: number): number {
@@ -37,11 +43,12 @@ function shortestAngleLerp(current: number, target: number, alpha: number): numb
 
 /**
  * Third-person camera-relative player locomotion with custom 2D sliding collisions,
- * safe era-switch relocation, and ~10 Hz throttled UPDATE_PLAYER_POSITION sync.
+ * safe era-switch relocation, GuidedCrossing auto-walk, and ~10 Hz position sync.
  */
 export function PlayerController({
   playerPositionRef,
   playerGroupRef,
+  isInputLockedRef,
 }: PlayerControllerProps) {
   const bridge = useGame3DBridge();
   const { camera } = useThree();
@@ -64,6 +71,18 @@ export function PlayerController({
   const moveDirVec = useRef(new THREE.Vector3());
   const lastSessionKeyRef = useRef<string>('');
 
+  const guidedStateRef = useRef<{
+    active: boolean;
+    waypoints: WorldPosition[];
+    waypointIndex: number;
+    advanceDispatched: boolean;
+  }>({
+    active: false,
+    waypoints: [],
+    waypointIndex: 0,
+    advanceDispatched: false,
+  });
+
   const applyTransform = (pos: WorldPosition, rotationY: number) => {
     playerPositionRef.current.set(pos.x, pos.y, pos.z);
     rotationYRef.current = rotationY;
@@ -72,6 +91,52 @@ export function PlayerController({
       playerGroupRef.current.rotation.y = rotationY;
     }
   };
+
+  // Subscribe to GuidedCrossing triggers (from Tutorial "Cross Bridge" API or dev key C)
+  useEffect(() => {
+    return subscribeGuidedCrossingRequests(() => {
+      if (guidedStateRef.current.active) {
+        return;
+      }
+      const state = bridge.getState();
+      if (!state) {
+        console.warn('[GuidedCrossing] Cannot cross: GameSessionState is unavailable.');
+        return;
+      }
+
+      const activeEra = state.timeline.activeEra;
+      const bridgeObj =
+        state.level.objects['river-bridge'] ??
+        Object.values(state.level.objects).find((obj) => obj.type === 'BRIDGE');
+      const isWalkable = bridgeObj
+        ? bridgeObj.statesByEra[activeEra].isWalkable
+        : false;
+
+      if (!isWalkable) {
+        console.warn(
+          `[GuidedCrossing] Bridge is not walkable in era ${activeEra}; ignoring request.`,
+        );
+        return;
+      }
+
+      collidersRef.current = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      const path = buildGuidedCrossingPath(
+        state.level.layout.safeWestBankAnchor,
+        state.level.layout.safeEastBankAnchor,
+        LEVEL1_LAYOUT_CONFIG.bridgeRect,
+      );
+
+      guidedStateRef.current = {
+        active: true,
+        waypoints: path,
+        waypointIndex: 0,
+        advanceDispatched: false,
+      };
+      if (isInputLockedRef) {
+        isInputLockedRef.current = true;
+      }
+    });
+  }, [bridge, isInputLockedRef]);
 
   // Spawn & reset on level start/restart
   useEffect(() => {
@@ -84,11 +149,20 @@ export function PlayerController({
     if (lastSessionKeyRef.current !== sessionKey) {
       lastSessionKeyRef.current = sessionKey;
       collidersRef.current = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      guidedStateRef.current = {
+        active: false,
+        waypoints: [],
+        waypointIndex: 0,
+        advanceDispatched: false,
+      };
+      if (isInputLockedRef) {
+        isInputLockedRef.current = false;
+      }
       applyTransform(playerSpawn, 0);
       isMovingRef.current = false;
       positionSyncRef.current.reset(playerSpawn, 0);
     }
-  }, [bridge, levelId, startedAtMs, playerSpawn]);
+  }, [bridge, isInputLockedRef, levelId, startedAtMs, playerSpawn]);
 
   // Rebuild colliders and perform safe relocation after TIMELINE_CHANGED or OBJECT_STATE_CHANGED
   useWorld3DEvents({
@@ -99,7 +173,6 @@ export function PlayerController({
       const nextColliders = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
       collidersRef.current = nextColliders;
 
-      // Adopt logic-provided position if logic relocated the player significantly
       const currentPos: WorldPosition = {
         x: playerPositionRef.current.x,
         y: playerPositionRef.current.y,
@@ -183,6 +256,71 @@ export function PlayerController({
           rotationYRef.current,
           false,
         );
+      }
+      return;
+    }
+
+    // GuidedCrossing auto-walk mode
+    const guided = guidedStateRef.current;
+    if (guided.active) {
+      const target = guided.waypoints[guided.waypointIndex];
+      if (!target) {
+        guided.active = false;
+        if (isInputLockedRef) {
+          isInputLockedRef.current = false;
+        }
+        isMovingRef.current = false;
+        const stopPos: WorldPosition = {
+          x: playerPositionRef.current.x,
+          y: playerPositionRef.current.y,
+          z: playerPositionRef.current.z,
+        };
+        positionSyncRef.current.flush(bridge, stopPos, rotationYRef.current, false);
+        if (!guided.advanceDispatched) {
+          guided.advanceDispatched = true;
+          bridge.advanceTutorial();
+        }
+        return;
+      }
+
+      const currX = playerPositionRef.current.x;
+      const currZ = playerPositionRef.current.z;
+      const dx = target.x - currX;
+      const dz = target.z - currZ;
+      const dist = Math.hypot(dx, dz);
+      const step = GUIDED_MOVE_SPEED * dt;
+
+      if (dist <= Math.max(0.15, step)) {
+        const snapped = resolveMovement(
+          { x: currX, y: playerPositionRef.current.y, z: currZ },
+          { x: dx, z: dz },
+          LEVEL1_LAYOUT_CONFIG.playerRadius,
+          collidersRef.current,
+          LEVEL1_LAYOUT_CONFIG.worldBounds,
+        );
+        applyTransform(snapped, rotationYRef.current);
+        guided.waypointIndex += 1;
+        isMovingRef.current = true;
+        positionSyncRef.current.update(bridge, dt, snapped, rotationYRef.current, true);
+      } else {
+        const dirX = dx / dist;
+        const dirZ = dz / dist;
+        const resolved = resolveMovement(
+          { x: currX, y: playerPositionRef.current.y, z: currZ },
+          { x: dirX * step, z: dirZ * step },
+          LEVEL1_LAYOUT_CONFIG.playerRadius,
+          collidersRef.current,
+          LEVEL1_LAYOUT_CONFIG.worldBounds,
+        );
+        const targetYaw = Math.atan2(dirX, dirZ);
+        const nextYaw = shortestAngleLerp(
+          rotationYRef.current,
+          targetYaw,
+          1 - Math.exp(-ROTATION_LERP_SPEED * dt),
+        );
+        applyTransform(resolved, nextYaw);
+        isMovingRef.current = true;
+        positionSyncRef.current.update(bridge, dt, resolved, nextYaw, true);
       }
       return;
     }

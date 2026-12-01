@@ -1,0 +1,888 @@
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Html } from '@react-three/drei';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import * as THREE from 'three';
+import type {
+  EnergyWellDefinition,
+  EraObjectState,
+  TimelineEra,
+  TreeGrowthState,
+  WorldObject,
+} from '../../shared';
+import { DARK_CHRONO_COLORS } from '../../shared';
+
+export interface ObjectVisualFlags {
+  isFocused: boolean;
+  isHovered: boolean;
+  isTutorialHighlighted: boolean;
+  rejectedUntilMs: number;
+  hintText: string | null;
+  hintHeight?: number;
+  onHoverChange?: (objectId: string | null) => void;
+  onInspectClick?: (objectId: string) => void;
+}
+
+function getTreeTargets(
+  growth: TreeGrowthState | undefined,
+  era: TimelineEra,
+): {
+  trunkScale: number;
+  canopyScale: number;
+  sproutScale: number;
+  canopyColor: string;
+} {
+  switch (growth) {
+    case 'DORMANT_SEED':
+      return {
+        trunkScale: 0.001,
+        canopyScale: 0.001,
+        sproutScale: 0.001,
+        canopyColor: '#3E8E63',
+      };
+    case 'INFUSED_SPROUT':
+      return {
+        trunkScale: 0.001,
+        canopyScale: 0.001,
+        sproutScale: 1,
+        canopyColor: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      };
+    case 'YOUNG_TREE':
+      return {
+        trunkScale: 0.55,
+        canopyScale: 0.55,
+        sproutScale: 0.001,
+        canopyColor: '#3E8E63',
+      };
+    case 'DEPLETED_TREE':
+      return {
+        trunkScale: 0.9,
+        canopyScale: 0.001,
+        sproutScale: 0.001,
+        canopyColor: '#35394D',
+      };
+    case 'GIANT_TREE_ROOT_BRIDGE':
+      return {
+        trunkScale: 1.35,
+        canopyScale: 1.35,
+        sproutScale: 0.001,
+        canopyColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS.FUTURE,
+      };
+    case 'MATURE_TREE':
+    default:
+      return {
+        trunkScale: 1,
+        canopyScale: 1,
+        sproutScale: 0.001,
+        canopyColor:
+          era === 'PAST'
+            ? DARK_CHRONO_COLORS.WORLD_ACCENTS['world-1'].secondary
+            : '#2E5E59',
+      };
+  }
+}
+
+function InteractiveWrapper({
+  id,
+  position,
+  flags,
+  ringRadius,
+  children,
+}: {
+  id: string;
+  position: { x: number; y: number; z: number };
+  flags: ObjectVisualFlags;
+  ringRadius: number;
+  children: ReactNode;
+}) {
+  const rootRef = useRef<THREE.Group>(null);
+  const proximityRingRef = useRef<THREE.Mesh>(null);
+  const guideRingRef = useRef<THREE.Mesh>(null);
+
+  const ringResources = useMemo(() => {
+    const proxGeom = new THREE.RingGeometry(ringRadius * 0.85, ringRadius * 1.04, 28);
+    const guideGeom = new THREE.RingGeometry(ringRadius * 1.06, ringRadius * 1.24, 28);
+    const proxMat = new THREE.MeshBasicMaterial({
+      color: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const guideMat = new THREE.MeshBasicMaterial({
+      color: DARK_CHRONO_COLORS.ANTIQUE_GOLD,
+      transparent: true,
+      opacity: 0.88,
+    });
+    return { proxGeom, guideGeom, proxMat, guideMat };
+  }, [ringRadius]);
+
+  useEffect(() => {
+    return () => {
+      ringResources.proxGeom.dispose();
+      ringResources.guideGeom.dispose();
+      ringResources.proxMat.dispose();
+      ringResources.guideMat.dispose();
+    };
+  }, [ringResources]);
+
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    const now = performance.now();
+
+    if (rootRef.current) {
+      if (flags.rejectedUntilMs > now) {
+        const remaining = (flags.rejectedUntilMs - now) / 350;
+        rootRef.current.position.x =
+          position.x + Math.sin(t * 48) * 0.08 * Math.min(1, remaining);
+      } else {
+        rootRef.current.position.x = position.x;
+      }
+    }
+
+    if (proximityRingRef.current) {
+      const showProx = flags.isFocused || flags.isHovered;
+      proximityRingRef.current.visible = showProx;
+      if (showProx) {
+        const pulse = 1 + Math.sin(t * 4.5) * 0.06;
+        proximityRingRef.current.scale.set(pulse, pulse, 1);
+        ringResources.proxMat.opacity = flags.isFocused ? 0.85 : 0.65;
+      }
+    }
+
+    if (guideRingRef.current) {
+      guideRingRef.current.visible = flags.isTutorialHighlighted;
+      if (flags.isTutorialHighlighted) {
+        const pulse = 1 + Math.sin(t * 6.5) * 0.12;
+        guideRingRef.current.scale.set(pulse, pulse, 1);
+        ringResources.guideMat.opacity = 0.65 + Math.sin(t * 6.5) * 0.25;
+      }
+    }
+  });
+
+  const handlePointerOver = (event: ThreeEvent<PointerEvent>) => {
+    event.stopPropagation();
+    flags.onHoverChange?.(id);
+  };
+
+  const handlePointerOut = (event: ThreeEvent<PointerEvent>) => {
+    event.stopPropagation();
+    flags.onHoverChange?.(null);
+  };
+
+  const handleClick = (event: ThreeEvent<MouseEvent>) => {
+    event.stopPropagation();
+    // Ignore pointer releases that were camera orbit drags
+    if (event.delta > 5) {
+      return;
+    }
+    flags.onInspectClick?.(id);
+  };
+
+  return (
+    <group
+      ref={rootRef}
+      position={[position.x, position.y, position.z]}
+      onPointerOver={handlePointerOver}
+      onPointerOut={handlePointerOut}
+      onClick={handleClick}
+    >
+      {children}
+
+      <mesh
+        ref={proximityRingRef}
+        geometry={ringResources.proxGeom}
+        material={ringResources.proxMat}
+        position={[0, 0.05, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        visible={false}
+      />
+
+      <mesh
+        ref={guideRingRef}
+        geometry={ringResources.guideGeom}
+        material={ringResources.guideMat}
+        position={[0, 0.065, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        visible={false}
+      />
+
+      {flags.isFocused && flags.hintText && (
+        <Html
+          position={[0, flags.hintHeight ?? 2.3, 0]}
+          center
+          style={{ pointerEvents: 'none' }}
+        >
+          <div
+            style={{
+              background: 'rgba(16, 19, 28, 0.9)',
+              border: '1px solid #42D9D0',
+              borderRadius: '6px',
+              padding: '3px 8px',
+              color: '#C5CEDB',
+              fontSize: '12px',
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              letterSpacing: '0.03em',
+              boxShadow: '0 2px 10px rgba(0, 0, 0, 0.5)',
+            }}
+          >
+            {flags.hintText}
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+export function TreeView({
+  obj,
+  eraState,
+  era,
+  flags,
+}: {
+  obj: WorldObject;
+  eraState: EraObjectState;
+  era: TimelineEra;
+  flags: ObjectVisualFlags;
+}) {
+  const trunkGroupRef = useRef<THREE.Group>(null);
+  const canopyGroupRef = useRef<THREE.Group>(null);
+  const essenceRef = useRef<THREE.Mesh>(null);
+  const targetColorRef = useRef(new THREE.Color());
+
+  const resources = useMemo(() => {
+    const trunkGeom = new THREE.CylinderGeometry(0.38, 0.58, 2.7, 7);
+    const canopyLowerGeom = new THREE.ConeGeometry(1.85, 2.5, 7);
+    const canopyUpperGeom = new THREE.ConeGeometry(1.25, 1.9, 7);
+    const essenceGeom = new THREE.OctahedronGeometry(0.32, 0);
+
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: '#6A4C34',
+      roughness: 0.9,
+      flatShading: true,
+    });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: DARK_CHRONO_COLORS.WORLD_ACCENTS['world-1'].secondary,
+      roughness: 0.85,
+      flatShading: true,
+    });
+    const essenceMat = new THREE.MeshStandardMaterial({
+      color: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      emissiveIntensity: 0.75,
+      flatShading: true,
+    });
+
+    return {
+      geometries: [trunkGeom, canopyLowerGeom, canopyUpperGeom, essenceGeom],
+      materials: [trunkMat, canopyMat, essenceMat],
+      trunkGeom,
+      canopyLowerGeom,
+      canopyUpperGeom,
+      essenceGeom,
+      trunkMat,
+      canopyMat,
+      essenceMat,
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const g of resources.geometries) g.dispose();
+      for (const m of resources.materials) m.dispose();
+    };
+  }, [resources]);
+
+  useFrame(({ clock }, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const smooth = 1 - Math.exp(-7 * dt);
+    const target = getTreeTargets(eraState.treeGrowthState, era);
+
+    if (trunkGroupRef.current) {
+      const s = THREE.MathUtils.lerp(trunkGroupRef.current.scale.y, target.trunkScale, smooth);
+      trunkGroupRef.current.scale.set(s, s, s);
+      resources.trunkMat.color.lerp(
+        targetColorRef.current.set(
+          eraState.treeGrowthState === 'DEPLETED_TREE' ? '#3B3646' : '#6A4C34',
+        ),
+        smooth,
+      );
+    }
+
+    if (canopyGroupRef.current) {
+      const s = THREE.MathUtils.lerp(canopyGroupRef.current.scale.y, target.canopyScale, smooth);
+      canopyGroupRef.current.scale.set(s, s, s);
+      canopyGroupRef.current.visible = s > 0.02;
+      resources.canopyMat.color.lerp(targetColorRef.current.set(target.canopyColor), smooth);
+      const isHighlighted = flags.isFocused || flags.isHovered || flags.isTutorialHighlighted;
+      resources.canopyMat.emissive.set(
+        isHighlighted ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#000000',
+      );
+      resources.canopyMat.emissiveIntensity = isHighlighted
+        ? 0.25 + Math.sin(clock.elapsedTime * 4) * 0.1
+        : 0;
+    }
+
+    if (essenceRef.current) {
+      essenceRef.current.visible = eraState.canExtractTime;
+      essenceRef.current.rotation.y = clock.elapsedTime * 1.6;
+    }
+  });
+
+  return (
+    <InteractiveWrapper
+      id={obj.id}
+      position={obj.position}
+      flags={{ ...flags, hintHeight: 3.4 }}
+      ringRadius={1.45}
+    >
+      <group ref={trunkGroupRef}>
+        <mesh
+          geometry={resources.trunkGeom}
+          material={resources.trunkMat}
+          position={[0, 1.35, 0]}
+          castShadow
+          receiveShadow
+        />
+      </group>
+      <group ref={canopyGroupRef}>
+        <mesh
+          geometry={resources.canopyLowerGeom}
+          material={resources.canopyMat}
+          position={[0, 3.15, 0]}
+          castShadow
+          receiveShadow
+        />
+        <mesh
+          geometry={resources.canopyUpperGeom}
+          material={resources.canopyMat}
+          position={[0, 4.45, 0]}
+          castShadow
+          receiveShadow
+        />
+      </group>
+      <mesh
+        ref={essenceRef}
+        geometry={resources.essenceGeom}
+        material={resources.essenceMat}
+        position={[0, 1.65, 0]}
+      />
+    </InteractiveWrapper>
+  );
+}
+
+export function SeedPlotView({
+  obj,
+  eraState,
+  era,
+  flags,
+}: {
+  obj: WorldObject;
+  eraState: EraObjectState;
+  era: TimelineEra;
+  flags: ObjectVisualFlags;
+}) {
+  const sproutRef = useRef<THREE.Mesh>(null);
+  const treeRef = useRef<THREE.Group>(null);
+  const seedRef = useRef<THREE.Mesh>(null);
+  const colorTargetRef = useRef(new THREE.Color());
+
+  const resources = useMemo(() => {
+    const moundGeom = new THREE.CylinderGeometry(0.75, 0.9, 0.16, 8);
+    const seedGeom = new THREE.DodecahedronGeometry(0.18, 0);
+    const sproutGeom = new THREE.ConeGeometry(0.28, 0.8, 5);
+    const trunkGeom = new THREE.CylinderGeometry(0.32, 0.52, 2.4, 7);
+    const canopyGeom = new THREE.ConeGeometry(1.55, 2.3, 7);
+
+    const moundMat = new THREE.MeshStandardMaterial({
+      color: '#3A2F2B',
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const seedMat = new THREE.MeshStandardMaterial({
+      color: DARK_CHRONO_COLORS.ANTIQUE_GOLD,
+      roughness: 0.72,
+      flatShading: true,
+    });
+    const sproutMat = new THREE.MeshStandardMaterial({
+      color: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      emissiveIntensity: 0.45,
+      flatShading: true,
+    });
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: '#5D4463',
+      roughness: 0.88,
+      flatShading: true,
+    });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: '#3E8E63',
+      roughness: 0.82,
+      flatShading: true,
+    });
+
+    return {
+      geometries: [moundGeom, seedGeom, sproutGeom, trunkGeom, canopyGeom],
+      materials: [moundMat, seedMat, sproutMat, trunkMat, canopyMat],
+      moundGeom,
+      seedGeom,
+      sproutGeom,
+      trunkGeom,
+      canopyGeom,
+      moundMat,
+      seedMat,
+      sproutMat,
+      trunkMat,
+      canopyMat,
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const g of resources.geometries) g.dispose();
+      for (const m of resources.materials) m.dispose();
+    };
+  }, [resources]);
+
+  useFrame(({ clock }, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const smooth = 1 - Math.exp(-6.5 * dt);
+    const targets = getTreeTargets(eraState.treeGrowthState, era);
+    const isDormant = eraState.treeGrowthState === 'DORMANT_SEED' || !eraState.treeGrowthState;
+
+    if (seedRef.current) {
+      const targetSeed = isDormant ? 1 : 0.001;
+      const s = THREE.MathUtils.lerp(seedRef.current.scale.x, targetSeed, smooth);
+      seedRef.current.scale.setScalar(s);
+      seedRef.current.visible = s > 0.03;
+      const pulse = flags.isFocused || flags.isTutorialHighlighted;
+      resources.seedMat.emissive.set(
+        pulse ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#000000',
+      );
+      resources.seedMat.emissiveIntensity = pulse
+        ? 0.4 + Math.sin(clock.elapsedTime * 4.5) * 0.2
+        : 0;
+    }
+
+    if (sproutRef.current) {
+      const s = THREE.MathUtils.lerp(sproutRef.current.scale.y, targets.sproutScale, smooth);
+      sproutRef.current.scale.set(s, s, s);
+      sproutRef.current.visible = s > 0.03;
+    }
+
+    if (treeRef.current) {
+      const targetTreeScale =
+        eraState.treeGrowthState === 'GIANT_TREE_ROOT_BRIDGE'
+          ? 1.35
+          : eraState.treeGrowthState === 'YOUNG_TREE'
+            ? 0.65
+            : 0.001;
+      const s = THREE.MathUtils.lerp(treeRef.current.scale.y, targetTreeScale, smooth);
+      treeRef.current.scale.set(s, s, s);
+      treeRef.current.visible = s > 0.03;
+      resources.canopyMat.color.lerp(
+        colorTargetRef.current.set(targets.canopyColor),
+        smooth,
+      );
+    }
+  });
+
+  return (
+    <InteractiveWrapper
+      id={obj.id}
+      position={obj.position}
+      flags={{ ...flags, hintHeight: 1.9 }}
+      ringRadius={1.05}
+    >
+      <mesh
+        geometry={resources.moundGeom}
+        material={resources.moundMat}
+        position={[0, 0.08, 0]}
+        receiveShadow
+      />
+      <mesh
+        ref={seedRef}
+        geometry={resources.seedGeom}
+        material={resources.seedMat}
+        position={[0, 0.25, 0]}
+        castShadow
+      />
+      <mesh
+        ref={sproutRef}
+        geometry={resources.sproutGeom}
+        material={resources.sproutMat}
+        position={[0, 0.48, 0]}
+        castShadow
+      />
+      <group ref={treeRef}>
+        <mesh
+          geometry={resources.trunkGeom}
+          material={resources.trunkMat}
+          position={[0, 1.2, 0]}
+          castShadow
+          receiveShadow
+        />
+        <mesh
+          geometry={resources.canopyGeom}
+          material={resources.canopyMat}
+          position={[0, 2.8, 0]}
+          castShadow
+        />
+      </group>
+    </InteractiveWrapper>
+  );
+}
+
+export function BridgeView({
+  obj,
+  eraState,
+  era,
+  flags,
+}: {
+  obj: WorldObject;
+  eraState: EraObjectState;
+  era: TimelineEra;
+  flags: ObjectVisualFlags;
+}) {
+  const rootSpanRef = useRef<THREE.Group>(null);
+  const brokenGroupRef = useRef<THREE.Group>(null);
+
+  const isTraversable =
+    eraState.isWalkable || eraState.bridgeState === 'TRAVERSABLE_ROOTS';
+
+  const resources = useMemo(() => {
+    const rootDeckGeom = new THREE.BoxGeometry(5.4, 0.24, 2.8);
+    const rootRailGeom = new THREE.BoxGeometry(5.2, 0.16, 0.26);
+    const stubGeom = new THREE.BoxGeometry(1.6, 0.2, 2.6);
+
+    const rootDeckMat = new THREE.MeshStandardMaterial({
+      color: '#58476E',
+      emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      emissiveIntensity: 0.22,
+      roughness: 0.85,
+      flatShading: true,
+    });
+    const rootRailMat = new THREE.MeshStandardMaterial({
+      color: '#756199',
+      roughness: 0.82,
+      flatShading: true,
+    });
+    const stubMat = new THREE.MeshStandardMaterial({
+      color: '#6D4B32',
+      roughness: 0.9,
+      flatShading: true,
+    });
+
+    return {
+      geometries: [rootDeckGeom, rootRailGeom, stubGeom],
+      materials: [rootDeckMat, rootRailMat, stubMat],
+      rootDeckGeom,
+      rootRailGeom,
+      stubGeom,
+      rootDeckMat,
+      rootRailMat,
+      stubMat,
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const g of resources.geometries) g.dispose();
+      for (const m of resources.materials) m.dispose();
+    };
+  }, [resources]);
+
+  useFrame(({ clock }, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const smooth = 1 - Math.exp(-7 * dt);
+
+    const targetRootScale = isTraversable ? 1 : 0.001;
+    if (rootSpanRef.current) {
+      const s = THREE.MathUtils.lerp(rootSpanRef.current.scale.x, targetRootScale, smooth);
+      rootSpanRef.current.scale.set(s, 1, s);
+      rootSpanRef.current.visible = s > 0.02;
+      resources.rootDeckMat.emissiveIntensity =
+        0.18 + Math.sin(clock.elapsedTime * 3) * 0.08;
+    }
+
+    if (brokenGroupRef.current) {
+      brokenGroupRef.current.visible = !isTraversable;
+      const stubColor =
+        era === 'PAST' ? '#6D4B32' : era === 'PRESENT' ? '#505C73' : '#363B58';
+      resources.stubMat.color.set(stubColor);
+    }
+  });
+
+  return (
+    <InteractiveWrapper
+      id={obj.id}
+      position={obj.position}
+      flags={{ ...flags, hintHeight: 1.6 }}
+      ringRadius={1.85}
+    >
+      <group ref={rootSpanRef}>
+        <mesh
+          geometry={resources.rootDeckGeom}
+          material={resources.rootDeckMat}
+          position={[0, 0.08, 0]}
+          receiveShadow
+          castShadow
+        />
+        <mesh
+          geometry={resources.rootRailGeom}
+          material={resources.rootRailMat}
+          position={[0, 0.22, -1.15]}
+          castShadow
+        />
+        <mesh
+          geometry={resources.rootRailGeom}
+          material={resources.rootRailMat}
+          position={[0, 0.22, 1.15]}
+          castShadow
+        />
+      </group>
+
+      <group ref={brokenGroupRef}>
+        <mesh
+          geometry={resources.stubGeom}
+          material={resources.stubMat}
+          position={[-1.75, 0.05, 0]}
+          rotation={[0, 0, -0.12]}
+          castShadow
+          receiveShadow
+        />
+        <mesh
+          geometry={resources.stubGeom}
+          material={resources.stubMat}
+          position={[1.75, 0.03, 0]}
+          rotation={[0, 0, 0.14]}
+          castShadow
+          receiveShadow
+        />
+      </group>
+    </InteractiveWrapper>
+  );
+}
+
+export function ChronoAnchorView({
+  obj,
+  eraState,
+  era,
+  flags,
+}: {
+  obj: WorldObject;
+  eraState: EraObjectState;
+  era: TimelineEra;
+  flags: ObjectVisualFlags;
+}) {
+  const crystalRef = useRef<THREE.Mesh>(null);
+  const isActive = eraState.anchorState === 'ACTIVE' || era === 'FUTURE';
+
+  const resources = useMemo(() => {
+    const baseGeom = new THREE.CylinderGeometry(0.65, 0.88, 0.9, 6);
+    const collarGeom = new THREE.CylinderGeometry(0.42, 0.56, 0.25, 6);
+    const crystalGeom = new THREE.OctahedronGeometry(0.45, 0);
+
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: '#252E4A',
+      roughness: 0.82,
+      flatShading: true,
+    });
+    const collarMat = new THREE.MeshStandardMaterial({
+      color: DARK_CHRONO_COLORS.ANTIQUE_GOLD,
+      metalness: 0.35,
+      roughness: 0.5,
+      flatShading: true,
+    });
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: '#5D6680',
+      emissive: '#1D2336',
+      emissiveIntensity: 0.2,
+      roughness: 0.28,
+      flatShading: true,
+    });
+
+    return {
+      geometries: [baseGeom, collarGeom, crystalGeom],
+      materials: [baseMat, collarMat, crystalMat],
+      baseGeom,
+      collarGeom,
+      crystalGeom,
+      baseMat,
+      collarMat,
+      crystalMat,
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      for (const g of resources.geometries) g.dispose();
+      for (const m of resources.materials) m.dispose();
+    };
+  }, [resources]);
+
+  useFrame(({ clock }, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const smooth = 1 - Math.exp(-6 * dt);
+
+    if (crystalRef.current) {
+      crystalRef.current.rotation.y += dt * (isActive ? 1.4 : 0.4);
+      crystalRef.current.position.y =
+        1.75 + Math.sin(clock.elapsedTime * 2.2) * (isActive ? 0.14 : 0.04);
+    }
+
+    const targetColor = new THREE.Color(
+      isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#5D6680',
+    );
+    const targetEmissive = new THREE.Color(
+      isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#1D2336',
+    );
+    resources.crystalMat.color.lerp(targetColor, smooth);
+    resources.crystalMat.emissive.lerp(targetEmissive, smooth);
+    resources.crystalMat.emissiveIntensity = THREE.MathUtils.lerp(
+      resources.crystalMat.emissiveIntensity,
+      isActive ? 0.95 + Math.sin(clock.elapsedTime * 3.5) * 0.15 : 0.15,
+      smooth,
+    );
+  });
+
+  return (
+    <InteractiveWrapper
+      id={obj.id}
+      position={obj.position}
+      flags={{ ...flags, hintHeight: 2.7 }}
+      ringRadius={1.25}
+    >
+      <mesh
+        geometry={resources.baseGeom}
+        material={resources.baseMat}
+        position={[0, 0.45, 0]}
+        castShadow
+        receiveShadow
+      />
+      <mesh
+        geometry={resources.collarGeom}
+        material={resources.collarMat}
+        position={[0, 1.0, 0]}
+        castShadow
+      />
+      <mesh
+        ref={crystalRef}
+        geometry={resources.crystalGeom}
+        material={resources.crystalMat}
+        position={[0, 1.75, 0]}
+        castShadow
+      />
+    </InteractiveWrapper>
+  );
+}
+
+export function EnergyWellView({
+  well,
+  flags,
+}: {
+  well: EnergyWellDefinition;
+  flags: ObjectVisualFlags;
+}) {
+  const orbRef = useRef<THREE.Mesh>(null);
+
+  const resources = useMemo(() => {
+    const pedGeom = new THREE.CylinderGeometry(0.45, 0.6, 0.25, 8);
+    const orbGeom = new THREE.OctahedronGeometry(0.34, 1);
+    const pedMat = new THREE.MeshStandardMaterial({
+      color: '#1E2A45',
+      roughness: 0.75,
+      flatShading: true,
+    });
+    const orbMat = new THREE.MeshStandardMaterial({
+      color: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+      flatShading: true,
+    });
+    return { pedGeom, orbGeom, pedMat, orbMat };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      resources.pedGeom.dispose();
+      resources.orbGeom.dispose();
+      resources.pedMat.dispose();
+      resources.orbMat.dispose();
+    };
+  }, [resources]);
+
+  useFrame(({ clock }) => {
+    if (!orbRef.current) return;
+    orbRef.current.rotation.y = clock.elapsedTime * 1.8;
+    orbRef.current.position.y = 0.88 + Math.sin(clock.elapsedTime * 3.0) * 0.12;
+  });
+
+  if (well.consumed) {
+    return null;
+  }
+
+  return (
+    <InteractiveWrapper
+      id={well.id}
+      position={well.position}
+      flags={{ ...flags, hintHeight: 1.9 }}
+      ringRadius={0.95}
+    >
+      <mesh
+        geometry={resources.pedGeom}
+        material={resources.pedMat}
+        position={[0, 0.125, 0]}
+        receiveShadow
+      />
+      <mesh
+        ref={orbRef}
+        geometry={resources.orbGeom}
+        material={resources.orbMat}
+        position={[0, 0.88, 0]}
+        castShadow
+      />
+    </InteractiveWrapper>
+  );
+}
+
+export function LandmarkView({
+  obj,
+  flags,
+}: {
+  obj: WorldObject;
+  flags: ObjectVisualFlags;
+}) {
+  const resources = useMemo(() => {
+    const geom = new THREE.BoxGeometry(0.85, 1.8, 0.85);
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#343D56',
+      roughness: 0.85,
+      flatShading: true,
+    });
+    return { geom, mat };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      resources.geom.dispose();
+      resources.mat.dispose();
+    };
+  }, [resources]);
+
+  return (
+    <InteractiveWrapper
+      id={obj.id}
+      position={obj.position}
+      flags={flags}
+      ringRadius={1.1}
+    >
+      <mesh
+        geometry={resources.geom}
+        material={resources.mat}
+        position={[0, 0.9, 0]}
+        castShadow
+        receiveShadow
+      />
+    </InteractiveWrapper>
+  );
+}

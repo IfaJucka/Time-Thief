@@ -1,6 +1,6 @@
 # Integration Notes — Member B (`src/game3d/`)
 
-This file documents cross-module wiring, assumptions, and open questions for the Project Lead and teammates without modifying files outside `src/game3d/**`.
+This file documents cross-module wiring, controls, exported APIs, assumptions, and open questions for the Project Lead and teammates without modifying files outside `src/game3d/**`.
 
 ---
 
@@ -33,19 +33,50 @@ export function App() {
 
 ---
 
-## 2. `src/bridge/gameEventAdapter.ts` Type Note
+## 2. Exported 3D Controls & Tutorial API (`src/game3d/index.ts`)
 
-- In `src/game3d/bridge/Game3DBridgeContext.tsx`, `useWorld3DEvents` calls `bindWorld3DEventSink(bridge, sink)`.
-- `bindWorld3DEventSink` in `src/bridge/gameEventAdapter.ts` currently types its first argument as `IGameBridge`, even though its implementation only calls `bridge.subscribeToState` and `bridge.subscribeToEvents`.
-- To preserve `Game3DBridge = Pick<IGameBridge, ...>` without modifying `src/bridge/`, `useWorld3DEvents` currently narrows the type internally (`bridge as unknown as IGameBridge`).
-- **Lead Suggestion:** Narrow `bindWorld3DEventSink`'s first parameter to `Pick<IGameBridge, 'subscribeToState' | 'subscribeToEvents'>` in `src/bridge/gameEventAdapter.ts`.
+### Controls (`CONTROLS` in `src/game3d/config/controls.ts`)
+- **Movement:** `W`/`A`/`S`/`D` and `ArrowUp`/`ArrowLeft`/`ArrowDown`/`ArrowRight` (camera-relative).
+- **Camera:** Pointer drag to orbit, mouse wheel to zoom (`4.5`–`15`).
+- **Extract Time:** `E` (`KeyE`) on the nearest focused object.
+- **Transfer Time:** `F` (`KeyF`) on the nearest focused object.
+- **Activate Anchor / Collect Energy Well:** `Enter` (`Enter` was chosen because `docs/GAME_DESIGN.md` and `PRD.md` specify `E`/`F` and explicit anchor activation without binding a keyboard key to anchors/wells).
+- **Inspect Object:** Mouse click on a 3D object (`event.delta <= 5` so camera drags do not trigger clicks) dispatches `INSPECT_OBJECT`.
+- **Dev-Only Shortcuts (`!bridge && import.meta.env.DEV`):**
+  - `1` / `2` / `3`: Switch timeline to `PAST` / `PRESENT` / `FUTURE`.
+  - `C`: Trigger `requestGuidedCrossing()` for testing Step 7 bridge crossing.
+  - `T`: Start/advance the 9-step `devMockBridge` tutorial (`REPLAY_TUTORIAL` / `ADVANCE_TUTORIAL`).
+
+### Exported Guided Crossing API (for Member A / Lead "Cross Bridge" button)
+```ts
+import { requestGuidedCrossing } from './game3d';
+
+// Invoked when the player clicks "Cross Bridge" in Tutorial Step 7:
+requestGuidedCrossing();
+```
+- `PlayerController` locks manual input, walks the player along `buildGuidedCrossingPath(safeWestBankAnchor, safeEastBankAnchor, bridgeRect)` with collision & walk animation active, and calls `bridge.advanceTutorial()` **once** on arrival at `safeEastBankAnchor`.
+- If the bridge is not walkable in the active era (`isWalkable === false`), `requestGuidedCrossing` logs a `console.warn` and does nothing.
 
 ---
 
-## 3. Proposed Level 1 Coordinates for Member C (`src/logic/`)
+## 3. Wrong-Object Clicks & Rejection Cues
+- **3D Layer Scope:** Per architecture boundaries, `src/game3d/` does **not** compute game rules or tutorial validation.
+  - Clicking any 3D object dispatches `INSPECT_OBJECT` via `GameBridge`. Generating wrong-object tutorial feedback (`TutorialState.feedbackMessage`) in response to `INSPECT_OBJECT` (or rejected `EXTRACT_TIME`/`TRANSFER_TIME`) belongs to Member C (`src/logic/`).
+  - When any command returns `{ ok: false }` (`ACTION_REJECTED`, etc.), `InteractionSystem` triggers a brief visual shake on that 3D object and never throws.
 
-`src/game3d/config/level1Layout.ts` exports `LEVEL1_PROPOSED_LAYOUT` and `LEVEL1_PROPOSED_OBJECT_POSITIONS` (used by `devMockBridge` until `src/logic/` attaches):
+---
 
+## 4. `src/bridge/gameEventAdapter.ts` Type Note
+
+- `bindWorld3DEventSink` in `src/bridge/gameEventAdapter.ts` currently types its first argument as `IGameBridge`, even though it only calls `bridge.subscribeToState` and `bridge.subscribeToEvents`.
+- To keep `Game3DBridge = Pick<IGameBridge, ...>` without editing `src/bridge/`, `useWorld3DEvents` casts internally (`bridge as unknown as IGameBridge`).
+- **Lead Suggestion:** Narrow `bindWorld3DEventSink`'s first parameter to `Pick<IGameBridge, 'subscribeToState' | 'subscribeToEvents'>`.
+
+---
+
+## 5. Proposed Level 1 Coordinates & Dev Mock Assumptions
+
+`src/game3d/config/level1Layout.ts` exports `LEVEL1_PROPOSED_LAYOUT` and `LEVEL1_PROPOSED_OBJECT_POSITIONS` for Member C's `LevelDefinition`:
 - `worldBounds`: `x: [-20, 20]`, `z: [-14, 14]`
 - `riverCenterX`: `0`, `riverWidth`: `4` (river occupies `x: [-2, 2]`)
 - `playerSpawn`: `{ x: -8, y: 0, z: 2.5 }`
@@ -57,18 +88,8 @@ export function App() {
   - `river-bridge`: `{ x: 0, y: 0, z: 0 }` (walkable bridge rectangle `x: [-2.6, 2.6], z: [-1.6, 1.6]`)
   - `chrono-anchor`: `{ x: 9.5, y: 0, z: 0 }`
 
----
-
-## 4. Assumptions & Contracts for Next Task (Interactions / Tutorial)
-
-1. **Bridge Walkability Flag (`collision.ts`):** `buildColliders` checks `river-bridge.statesByEra[activeEra].isWalkable` (or the first `type === 'BRIDGE'` object) to open the river crossing rectangle (`bridgeRect`). Member C's `CausalRule` for Level 1 should update `river-bridge` in `FUTURE` to `isWalkable: true` / `bridgeState: 'TRAVERSABLE_ROOTS'` when `seed-plot` becomes `GIANT_TREE_ROOT_BRIDGE`.
-2. **Pause State Field:** `PlayerController` disables locomotion whenever `state.screen !== 'PLAYING'` (e.g. `'PAUSED'`, `'MENU'`, `'COMPLETED'`).
-3. **Camera Focus Hook Ready:** `ThirdPersonCamera` accepts `focusPosition?: WorldPosition | null` and `GameCanvas` reads `state?.tutorial?.cameraFocusPosition ?? null` for the next tutorial/interaction task.
-4. **Next Member B Task:** Wire `InteractionSystem` (proximity detection + `FOCUS_OBJECT`, `E`/`F` for `EXTRACT_TIME`/`TRANSFER_TIME`, explicit `ACTIVATE_ANCHOR`, click selection/wrong-click feedback, and Step 7 guided bridge traversal).
-
----
-
-## 5. Open Questions / Environment Blockers
-
-- **`node_modules` missing in workspace:** At the time of writing, `npm install` had not been run in this workspace, so `npm run typecheck`, `npm test`, `npm run build`, `npx vitest run --config src/game3d/vitest.game3d.config.ts`, and live browser testing were blocked/unverified pending dependency installation.
-- **`npm run lint`:** Referenced in `AGENTS.md` and `CONTRIBUTING.md`, but no `lint` script exists in `package.json`.
+**Assumptions for Member C:**
+1. **Bridge Walkability (`collision.ts`):** `buildColliders` reads `river-bridge.statesByEra[activeEra].isWalkable` (or the first `type === 'BRIDGE'` object) to open the river crossing rectangle. When `seed-plot` becomes `GIANT_TREE_ROOT_BRIDGE` in `FUTURE`, a `CausalRule` should set `river-bridge` in `FUTURE` to `isWalkable: true` and `bridgeState: 'TRAVERSABLE_ROOTS'`.
+2. **Pause State Field:** `PlayerController` and `InteractionSystem` disable input whenever `state.screen !== 'PLAYING'`.
+3. **Dev Mock Tutorial Default:** `createDevMockBridge()` defaults to free-play (`tutorial: null`) so `npm run dev` allows immediate full-level traversal without Member A's "Continue" button; passing `{ enableTutorial: true }` or pressing `T` (`REPLAY_TUTORIAL`) activates the strict 9-step tutorial state machine.
+4. **`npm run lint`:** Referenced in `AGENTS.md` and `CONTRIBUTING.md`, but no `lint` script exists in `package.json`.

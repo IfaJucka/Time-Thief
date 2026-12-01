@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LEVEL1_LAYOUT_CONFIG } from '../../config/level1Layout';
-import { Level1Objects } from '../../objects/Level1Objects';
 import type { WorldKitProps } from './types';
 
 interface InstanceSpec {
@@ -67,8 +66,6 @@ export function Level1Kit({
   era,
   visualConfig,
   level,
-  nearbyObjectId,
-  highlightedObjectId,
 }: WorldKitProps) {
   const trunkMeshRef = useRef<THREE.InstancedMesh>(null);
   const canopyMeshRef = useRef<THREE.InstancedMesh>(null);
@@ -270,14 +267,6 @@ export function Level1Kit({
           castShadow
         />
       )}
-
-      {/* Interactive level objects from GameSessionState */}
-      <Level1Objects
-        level={level}
-        era={era}
-        nearbyObjectId={nearbyObjectId}
-        highlightedObjectId={highlightedObjectId}
-      />
     </group>
   );
 }

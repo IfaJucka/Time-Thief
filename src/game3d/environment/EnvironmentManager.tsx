@@ -42,10 +42,6 @@ function ActiveEnvironmentScene() {
   const worldId = useGameSelector((s) => s?.level.worldId ?? 'world-1');
   const activeEra = useGameSelector((s) => s?.timeline.activeEra ?? 'PAST');
   const level = useGameSelector((s) => s?.level ?? null);
-  const nearbyObjectId = useGameSelector((s) => s?.player.nearbyObjectId ?? null);
-  const highlightedObjectId = useGameSelector(
-    (s) => s?.tutorial?.highlightedObjectId ?? null,
-  );
 
   const targetConfig = useMemo(
     () => getEraVisualConfig(worldId, activeEra),
@@ -221,8 +217,6 @@ function ActiveEnvironmentScene() {
         era={activeEra}
         visualConfig={targetConfig}
         level={level}
-        nearbyObjectId={nearbyObjectId}
-        highlightedObjectId={highlightedObjectId}
       />
     </>
   );
