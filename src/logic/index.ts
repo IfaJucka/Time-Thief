@@ -1,0 +1,72 @@
+/**
+ * Public barrel export for TIME THIEF pure TypeScript game logic (src/logic/).
+ * Remains strictly decoupled from React, Three.js, DOM, and src/bridge/.
+ */
+
+export {
+  createEventMetadataFactory,
+  createStepClock,
+} from './common/clock';
+export type {
+  EventMetadataFactory,
+  LogicClock,
+} from './common/clock';
+
+export { createLogicContext } from './common/context';
+export type { LogicContext } from './common/context';
+
+export {
+  assertNever,
+  createRejectionData,
+  getRejectionMessage,
+} from './common/errors';
+export type {
+  LogicErrorCode,
+  LogicRejectionCode,
+  RejectionData,
+} from './common/errors';
+
+export { deepFreeze } from './common/freeze';
+export type { LogicEngineOptions } from './common/options';
+
+export {
+  ChronoCoreSystem,
+  createInitialChronoCoreState,
+} from './chrono/chronoCoreSystem';
+export type {
+  ChronoExecutionOutput,
+  EnergyWellCollectionOutput,
+} from './chrono/chronoCoreSystem';
+
+export {
+  TimelineManager,
+  createInitialTimelineState,
+  hasWalkableRiverCrossing,
+  resolveSafePositionForEra,
+} from './timeline/timelineManager';
+export type { TimelineSwitchOutput } from './timeline/timelineManager';
+
+export {
+  ObjectStateEngine,
+  cloneObjectsMap,
+  createInitialObjectsFromLevel,
+} from './puzzle/objectStateEngine';
+export type {
+  ActionStateTransition,
+  EraStateCatalog,
+  LevelDataBundle,
+  ObjectStateUpdateOutput,
+  ObjectiveRule,
+} from './puzzle/objectStateEngine';
+
+export { PuzzleValidator } from './puzzle/puzzleValidator';
+export type {
+  AnchorActivationOutput,
+  PuzzleCompletionMetrics,
+  PuzzleEvaluationOutput,
+} from './puzzle/puzzleValidator';
+
+export {
+  BROKEN_BRIDGE_BUNDLE,
+  BROKEN_BRIDGE_LEVEL,
+} from './data/brokenBridgeLevel';
