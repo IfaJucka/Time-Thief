@@ -124,6 +124,8 @@ Level 1 is canonical. The object coordinates below are **PROPOSED** because no c
 
 ## 7. Visual Upgrade
 
-- Voxel visuals use generated 16x16 nearest-filtered pixel textures, block terrain and props, and flat materials. Quality tiers are `low`, `medium` (default), and `high`; in dev mock mode, press `V` to cycle them. Tiers adjust shadow-map resolution, grass/particle counts, and optional extras.
+- Voxel visuals use generated 16x16 nearest-filtered pixel textures, block terrain and props, and flat materials. Quality tiers are `low`, `medium` (default), and `high`; in dev mock mode, press `V` to cycle them. Tiers adjust shadow-map resolution, grass/tree/prop/particle counts, and optional extras.
 - Brightness is tuned in `config/worldConfigs.ts`: era exposure is about `1.4-1.45`, ambient/hemisphere lighting has a bright floor, and fog starts beyond the playable area. Adjust `exposure`, era lights, and sky/fog colors there.
+- Interactive and scattered trees use deterministic cube layouts from `objects/treeBuilder.ts`, rendered by `objects/VoxelTrees.tsx`. Growth state controls the trunk/canopy, fruit, seed/sprout handoff, and giant root bridge; the seed planter and Chrono Anchor visuals remain driven by `EraObjectState`.
+- Era/world landmarks are built by `environment/kits/TimeProps.tsx`. Level 1 positions come from the safety-filtered `environment/kits/timePropPlacement.ts`; for new props, add a `TimePropKind`, its safe era placement where appropriate, and its block layout in `buildBlocks`. Worlds 2-5 receive three signature props each.
 - To add local character or prop models, place `.glb` files under `public/assets/models/` and reference them with an app-relative path such as `/assets/models/arin.glb`. Keep procedural visuals as the fallback; no remote model or texture URLs are used.

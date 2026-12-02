@@ -7,6 +7,7 @@ import type { LevelState } from '../../../shared';
 import { useProceduralMaterial } from '../../materials/proceduralTextures';
 import type { LevelVisualBounds } from '../../levels';
 import { getGeneralTerrainHeight } from './VoxelTerrain';
+import { VoxelTreeScatter } from '../../objects/VoxelTrees';
 
 export type PropScatterStyle = 'forest' | 'city' | 'coral' | 'future' | 'void';
 
@@ -29,6 +30,10 @@ export function PropScatter({
   const grassRef = useRef<THREE.InstancedMesh>(null);
   const flowerRef = useRef<THREE.InstancedMesh>(null);
   const windowRef = useRef<THREE.InstancedMesh>(null);
+  const scatterObjects = useMemo(
+    () => Object.values(level.objects).map((object) => object.position),
+    [level.objects],
+  );
   const settings = getQualitySettings(quality);
   const surfaceKind =
     style === 'forest'
@@ -137,6 +142,7 @@ export function PropScatter({
           : resources.primaryColor,
       );
     }
+    mesh.count = style === 'forest' ? 0 : 16;
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) {
       mesh.instanceColor.needsUpdate = true;
@@ -258,6 +264,12 @@ export function PropScatter({
         castShadow
         receiveShadow
         name={`scattered-${style}-props`}
+      />
+      <VoxelTreeScatter
+        bounds={bounds}
+        objects={scatterObjects}
+        era={era}
+        quality={quality}
       />
       {style === 'city' && (
         <instancedMesh

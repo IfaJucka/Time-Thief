@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import * as THREE from 'three';
 import { useProceduralMaterial } from '../../materials/proceduralTextures';
+import { TimeProps } from './TimeProps';
 import { PropScatter, type PropScatterStyle } from './PropScatter';
 import { TerrainFeatureRenderer } from './TerrainFeatureRenderer';
 import { VoxelTerrain } from './VoxelTerrain';
@@ -47,6 +48,14 @@ export function WorldBaseKit({
         level={level}
         visualConfig={visualConfig}
         quality={quality}
+      />
+      <TimeProps
+        bounds={visualDef.bounds}
+        era={era}
+        level={level}
+        quality={quality}
+        worldId={level.worldId}
+        levelOne={level.worldId === 'world-1' && visualDef.levelNumber === 1}
       />
       {level.worldId === 'world-3' && (
         <SunkenWater bounds={visualDef.bounds} color={visualConfig.waterColor} />

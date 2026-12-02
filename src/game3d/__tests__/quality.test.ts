@@ -23,6 +23,8 @@ describe('quality tiers', () => {
       expect(settings.textureSize).toBe(16);
       expect(settings.shadowMapSize).toBeGreaterThanOrEqual(1024);
       expect(settings.grassCount).toBeGreaterThan(0);
+      expect(settings.treeCount).toBeGreaterThan(0);
+      expect(settings.timePropCount).toBeGreaterThan(0);
       expect(settings.actionParticleCount).toBeGreaterThan(0);
       expect(settings.ambientParticleCount).toBeGreaterThan(0);
     }

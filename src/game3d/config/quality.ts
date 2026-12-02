@@ -4,6 +4,8 @@ export interface QualitySettings {
   textureSize: 16;
   shadowMapSize: 1024 | 2048;
   grassCount: number;
+  treeCount: number;
+  timePropCount: number;
   actionParticleCount: number;
   ambientParticleCount: number;
   enableExtras: boolean;
@@ -16,6 +18,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     textureSize: 16,
     shadowMapSize: 1024,
     grassCount: 250,
+    treeCount: 4,
+    timePropCount: 3,
     actionParticleCount: 96,
     ambientParticleCount: 32,
     enableExtras: false,
@@ -24,6 +28,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     textureSize: 16,
     shadowMapSize: 2048,
     grassCount: 600,
+    treeCount: 6,
+    timePropCount: 5,
     actionParticleCount: 180,
     ambientParticleCount: 72,
     enableExtras: true,
@@ -32,6 +38,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     textureSize: 16,
     shadowMapSize: 2048,
     grassCount: 1200,
+    treeCount: 8,
+    timePropCount: 6,
     actionParticleCount: 240,
     ambientParticleCount: 100,
     enableExtras: true,

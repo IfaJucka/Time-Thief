@@ -5,7 +5,9 @@ import { LEVEL1_LAYOUT_CONFIG } from '../../config/level1Layout';
 import { getQualitySettings } from '../../config/quality';
 import { useProceduralMaterial } from '../../materials/proceduralTextures';
 import { VoxelTerrain } from './VoxelTerrain';
+import { TimeProps } from './TimeProps';
 import { getLevel1TerrainHeight } from './terrainHeight';
+import { VoxelTreeScatter } from '../../objects/VoxelTrees';
 import type { WorldKitProps } from './types';
 
 interface InstanceSpec {
@@ -66,38 +68,6 @@ function applyInstances(
   mesh.instanceMatrix.needsUpdate = true;
 }
 
-function applyCanopyInstances(
-  mesh: THREE.InstancedMesh | null,
-  items: readonly InstanceSpec[],
-): void {
-  if (!mesh) return;
-  const transform = new THREE.Object3D();
-  let index = 0;
-  for (const item of items) {
-    const clusters: ReadonlyArray<readonly [number, number, number, number]> = [
-      [0, 0, 0, 1],
-      [-0.62, -0.5, 0.18, 0.62],
-      [0.58, -0.43, -0.24, 0.68],
-    ];
-    for (const [x, y, z, scale] of clusters) {
-      transform.position.set(
-        item.position[0] + x * item.scale,
-        item.position[1] +
-          getLevel1TerrainHeight(item.position[0], item.position[2]) +
-          2.05 +
-          y * item.scale,
-        item.position[2] + z * item.scale,
-      );
-      transform.rotation.set(0, item.rotationY, 0);
-      transform.scale.setScalar(item.scale * scale);
-      transform.updateMatrix();
-      mesh.setMatrixAt(index, transform.matrix);
-      index += 1;
-    }
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-}
-
 /**
  * Reusable World 1 / Level 1 environment kit for The Broken Bridge across
  * PAST (1920), PRESENT (2026), and FUTURE (2126), sharing identical coordinates.
@@ -108,8 +78,6 @@ export function Level1Kit({
   level,
   quality,
 }: WorldKitProps) {
-  const trunkMeshRef = useRef<THREE.InstancedMesh>(null);
-  const canopyMeshRef = useRef<THREE.InstancedMesh>(null);
   const rockMeshRef = useRef<THREE.InstancedMesh>(null);
   const crystalMeshRef = useRef<THREE.InstancedMesh>(null);
   const riverRippleRef = useRef<THREE.Mesh>(null);
@@ -127,13 +95,6 @@ export function Level1Kit({
     0.28,
     0.16,
   );
-  const trunkMaterial = useProceduralMaterial('bark', '#B47D43', textureSize, 1);
-  const canopyMaterial = useProceduralMaterial(
-    'grass',
-    visualConfig.propPrimaryColor,
-    textureSize,
-    0.86,
-  );
   const rockMaterial = useProceduralMaterial('stone', '#A4B0B5', textureSize, 1);
 
   const { worldBounds } = LEVEL1_LAYOUT_CONFIG;
@@ -141,11 +102,21 @@ export function Level1Kit({
   const riverCenterX = level.layout.riverCenterX;
   const totalDepth = worldBounds.maxZ - worldBounds.minZ;
   const totalWidth = worldBounds.maxX - worldBounds.minX;
+  const fixedTreeSites = useMemo(
+    () => SCENERY_TREE_INSTANCES.map((item) => ({
+      position: {
+        x: item.position[0],
+        y: item.position[1] + getLevel1TerrainHeight(item.position[0], item.position[2]),
+        z: item.position[2],
+      },
+      scale: item.scale,
+      rotationY: item.rotationY,
+    })),
+    [],
+  );
 
   // Shared geometries & materials (disposed on unmount)
   const resources = useMemo(() => {
-    const trunkGeom = new THREE.BoxGeometry(0.56, 1.4, 0.56);
-    const canopyGeom = new THREE.BoxGeometry(1.15, 1.15, 1.15);
     const rockGeom = new THREE.BoxGeometry(1, 1, 1);
     const crystalGeom = new THREE.BoxGeometry(0.55, 0.75, 0.55);
     const waterRippleGeom = new THREE.PlaneGeometry(riverWidth * 0.85, totalDepth, 1, 8);
@@ -185,30 +156,22 @@ export function Level1Kit({
 
     return {
       geometries: [
-        trunkGeom,
-        canopyGeom,
         rockGeom,
         crystalGeom,
         waterRippleGeom,
       ],
       materials: [crystalMat, waterRippleMat],
-      trunkGeom,
-      canopyGeom,
       rockGeom,
       crystalGeom,
       waterRippleGeom,
-      trunkMat: trunkMaterial,
-      canopyMat: canopyMaterial,
       rockMat: rockMaterial,
       crystalMat,
       waterRippleMat,
     };
   }, [
-    canopyMaterial,
     riverWidth,
     rockMaterial,
     totalDepth,
-    trunkMaterial,
     visualConfig.accentGlowColor,
     visualConfig.propSecondaryColor,
     visualConfig.propPrimaryColor,
@@ -221,15 +184,12 @@ export function Level1Kit({
   }, [waterMaterial]);
 
   useEffect(() => {
-    resources.canopyMat.color.set(visualConfig.propPrimaryColor);
     resources.crystalMat.color.set(visualConfig.propSecondaryColor);
     resources.crystalMat.emissive.set(visualConfig.accentGlowColor);
     resources.crystalMat.emissiveIntensity = era === 'FUTURE' ? 0.55 : 0.15;
   }, [era, resources, visualConfig]);
 
   useEffect(() => {
-    applyInstances(trunkMeshRef.current, SCENERY_TREE_INSTANCES, 0.7);
-    applyCanopyInstances(canopyMeshRef.current, SCENERY_TREE_INSTANCES);
     applyInstances(rockMeshRef.current, ROCK_INSTANCES, 0);
     applyInstances(crystalMeshRef.current, CRYSTAL_INSTANCES, 0.55);
   }, [era]);
@@ -271,6 +231,21 @@ export function Level1Kit({
         riverCenterX={riverCenterX}
         riverWidth={riverWidth}
         levelOne
+      />
+      <TimeProps
+        bounds={worldBounds}
+        era={era}
+        level={level}
+        quality={quality}
+        worldId={level.worldId}
+        levelOne
+      />
+      <VoxelTreeScatter
+        bounds={worldBounds}
+        objects={Object.values(level.objects).map((object) => object.position)}
+        era={era}
+        quality={quality}
+        fixedSites={fixedTreeSites}
       />
 
       {/* Animated River Channel */}
@@ -315,24 +290,6 @@ export function Level1Kit({
           </mesh>
         </group>
       )}
-
-      {/* Instanced scenery trees */}
-      <instancedMesh
-        ref={trunkMeshRef}
-        args={[resources.trunkGeom, resources.trunkMat, SCENERY_TREE_INSTANCES.length]}
-        castShadow
-        receiveShadow
-      />
-      <instancedMesh
-        ref={canopyMeshRef}
-        args={[
-          resources.canopyGeom,
-          resources.canopyMat,
-          SCENERY_TREE_INSTANCES.length * 3,
-        ]}
-        castShadow
-        receiveShadow
-      />
 
       {/* Instanced rocks */}
       <instancedMesh

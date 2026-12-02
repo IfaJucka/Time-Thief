@@ -183,6 +183,7 @@ export const ObjectRenderer = memo(function ObjectRenderer({
                 eraState={eraState}
                 era={activeEra}
                 flags={flags}
+                quality={quality}
               />
             );
           case 'BRIDGE':
