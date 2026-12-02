@@ -74,22 +74,12 @@ requestGuidedCrossing();
 
 ---
 
-## 5. Proposed Level 1 Coordinates & Dev Mock Assumptions
+## 5. Member C Contract
 
-`src/game3d/config/level1Layout.ts` exports `LEVEL1_PROPOSED_LAYOUT` and `LEVEL1_PROPOSED_OBJECT_POSITIONS` for Member C's `LevelDefinition`:
-- `worldBounds`: `x: [-20, 20]`, `z: [-14, 14]`
-- `riverCenterX`: `0`, `riverWidth`: `4` (river occupies `x: [-2, 2]`)
-- `playerSpawn`: `{ x: -8, y: 0, z: 2.5 }`
-- `safeWestBankAnchor`: `{ x: -4.5, y: 0, z: 0 }`
-- `safeEastBankAnchor`: `{ x: 4.5, y: 0, z: 0 }`
-- Interactive Objects:
-  - `mature-tree`: `{ x: -9.5, y: 0, z: -4.5 }`
-  - `seed-plot`: `{ x: -3.5, y: 0, z: -2.4 }`
-  - `river-bridge`: `{ x: 0, y: 0, z: 0 }` (walkable bridge rectangle `x: [-2.6, 2.6], z: [-1.6, 1.6]`)
-  - `chrono-anchor`: `{ x: 9.5, y: 0, z: 0 }`
+The dev mock uses player spawn `(-6, 0, 0)`, safe banks `(-4, 0, 0)` and `(4, 0, 0)`, and river center `x=0`, width `4` (river band `x=-2..2`). Object positions are `mature-tree=(-5, 0, -2)`, `seed-plot=(-3, 0, 0)`, `river-bridge=(0, 0, 0)`, and `chrono-anchor=(6, 0, 0)`. Interactive render positions come from `GameSessionState`; the layout constants are only a dev-mock fallback and 3D collision dimensions.
 
-**Assumptions for Member C:**
-1. **Bridge Walkability (`collision.ts`):** `buildColliders` reads `river-bridge.statesByEra[activeEra].isWalkable` (or the first `type === 'BRIDGE'` object) to open the river crossing rectangle. When `seed-plot` becomes `GIANT_TREE_ROOT_BRIDGE` in `FUTURE`, a `CausalRule` should set `river-bridge` in `FUTURE` to `isWalkable: true` and `bridgeState: 'TRAVERSABLE_ROOTS'`.
-2. **Pause State Field:** `PlayerController` and `InteractionSystem` disable input whenever `state.screen !== 'PLAYING'`.
-3. **Dev Mock Tutorial Default:** `createDevMockBridge()` defaults to free-play (`tutorial: null`) so `npm run dev` allows immediate full-level traversal without Member A's "Continue" button; passing `{ enableTutorial: true }` or pressing `T` (`REPLAY_TUTORIAL`) activates the strict 9-step tutorial state machine.
-4. **`npm run lint`:** Referenced in `AGENTS.md` and `CONTRIBUTING.md`, but no `lint` script exists in `package.json`.
+The 3D player follows `state.player.position` when an authoritative state change moves it more than `0.75` horizontal units; local movement remains authoritative within that tolerance. In 2126, logic relocates a player on the roots to the nearest safe bank when switching to an earlier era.
+
+**Open question:** How will `App.tsx` provide the real `GameBridge` to `<GameCanvas bridge={...} />` once the Member C engine is wired?
+
+`buildColliders` opens the river only when the active era's `river-bridge.isWalkable` is true. The dev mock defaults to free play; `{ enableTutorial: true }` or the dev `T` key enables its 9-step tutorial. `PlayerController` and `InteractionSystem` disable input while `state.screen !== 'PLAYING'`.

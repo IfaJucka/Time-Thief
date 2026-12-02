@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { WorldPosition } from '../../shared';
+import type { GameSessionState, WorldPosition } from '../../shared';
 import {
   PlayerPositionSync,
   useGame3DBridge,
@@ -92,6 +92,22 @@ export function PlayerController({
     }
   };
 
+  const followAuthoritativePosition = (state: GameSessionState) => {
+    const logicPos = state.player.position;
+    const delta = Math.hypot(
+      logicPos.x - playerPositionRef.current.x,
+      logicPos.z - playerPositionRef.current.z,
+    );
+    if (delta <= 0.75 || (isMovingRef.current && state.player.isMoving)) {
+      return false;
+    }
+
+    applyTransform(logicPos, state.player.rotationY);
+    isMovingRef.current = false;
+    positionSyncRef.current.reset(logicPos, state.player.rotationY);
+    return true;
+  };
+
   // Subscribe to GuidedCrossing triggers (from Tutorial "Cross Bridge" API or dev key C)
   useEffect(() => {
     return subscribeGuidedCrossingRequests(() => {
@@ -168,6 +184,7 @@ export function PlayerController({
   useWorld3DEvents({
     onStateSync: (state) => {
       collidersRef.current = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      followAuthoritativePosition(state);
     },
     onTimelineChanged: (_event, state) => {
       const nextColliders = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
@@ -178,23 +195,20 @@ export function PlayerController({
         y: playerPositionRef.current.y,
         z: playerPositionRef.current.z,
       };
-      const logicPos = state.player.position;
-      const deltaFromLogic = Math.hypot(
-        logicPos.x - currentPos.x,
-        logicPos.z - currentPos.z,
-      );
-      const candidate = deltaFromLogic > 0.5 ? logicPos : currentPos;
+      if (followAuthoritativePosition(state)) {
+        return;
+      }
 
       if (
         isPositionBlocked(
-          candidate,
+          currentPos,
           LEVEL1_LAYOUT_CONFIG.playerRadius,
           nextColliders,
           LEVEL1_LAYOUT_CONFIG.worldBounds,
         )
       ) {
         const safe = findSafePosition(
-          candidate,
+          currentPos,
           nextColliders,
           LEVEL1_LAYOUT_CONFIG.playerRadius,
           LEVEL1_LAYOUT_CONFIG.worldBounds,
@@ -203,8 +217,6 @@ export function PlayerController({
         applyTransform(safe, rotationYRef.current);
         isMovingRef.current = false;
         positionSyncRef.current.flush(bridge, safe, rotationYRef.current, false);
-      } else if (deltaFromLogic > 0.5) {
-        applyTransform(candidate, rotationYRef.current);
       }
     },
     onObjectStateChanged: (_event, state) => {
@@ -216,6 +228,10 @@ export function PlayerController({
         y: playerPositionRef.current.y,
         z: playerPositionRef.current.z,
       };
+
+      if (followAuthoritativePosition(state)) {
+        return;
+      }
 
       if (
         isPositionBlocked(

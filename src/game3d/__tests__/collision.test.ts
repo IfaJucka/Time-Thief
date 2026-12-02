@@ -149,7 +149,7 @@ describe('collision system (pure TypeScript)', () => {
       [riverWall],
       0.45,
       bounds,
-      { x: -4.5, y: 0, z: 0 },
+      { x: -4, y: 0, z: 0 },
     );
     expect(isPositionBlocked(safe, 0.45, [riverWall], bounds)).toBe(false);
 
@@ -162,7 +162,7 @@ describe('collision system (pure TypeScript)', () => {
       minZ: -30,
       maxZ: 30,
     };
-    const fallback = { x: -4.5, y: 0, z: 0 };
+    const fallback = { x: -4, y: 0, z: 0 };
     expect(
       findSafePosition({ x: 0, y: 0, z: 0 }, [fullBlock], 0.45, bounds, fallback),
     ).toEqual(fallback);

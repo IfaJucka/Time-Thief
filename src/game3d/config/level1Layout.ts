@@ -41,55 +41,41 @@ export const LEVEL1_LAYOUT_CONFIG: Level1LayoutConfig = {
   worldBounds: { minX: -20, maxX: 20, minZ: -14, maxZ: 14 },
   westBankBounds: { minX: -20, maxX: -2, minZ: -14, maxZ: 14 },
   eastBankBounds: { minX: 2, maxX: 20, minZ: -14, maxZ: 14 },
-  bridgeRect: { minX: -2.6, maxX: 2.6, minZ: -1.6, maxZ: 1.6 },
+  bridgeRect: { minX: -2, maxX: 2, minZ: -1.6, maxZ: 1.6 },
   playerRadius: 0.45,
   objects: {
     'mature-tree': { shape: 'circle', radius: 1.05 },
     'seed-plot': { shape: 'circle', radius: 0.65 },
-    'river-bridge': { shape: 'box', width: 5.2, depth: 3.2 },
+    'river-bridge': { shape: 'box', width: 4, depth: 3.2 },
     'chrono-anchor': { shape: 'circle', radius: 0.9 },
   },
 };
 
 /**
- * Proposed Level 1 layout coordinates for Member C's LevelDefinition.
- * Used by devMockBridge in standalone 3D dev mode; replaced by real state when logic attaches.
+ * Level 1 contract coordinates used by devMockBridge in standalone 3D dev mode.
+ * Runtime rendering uses the positions supplied by GameSessionState.
  */
 export const LEVEL1_PROPOSED_LAYOUT: WorldLayout = {
   levelId: MVP_LEVEL_ID,
-  playerSpawn: { x: -8, y: 0, z: 2.5 },
-  safeWestBankAnchor: { x: -4.5, y: 0, z: 0 },
-  safeEastBankAnchor: { x: 4.5, y: 0, z: 0 },
+  playerSpawn: { x: -6, y: 0, z: 0 },
+  safeWestBankAnchor: { x: -4, y: 0, z: 0 },
+  safeEastBankAnchor: { x: 4, y: 0, z: 0 },
   riverCenterX: 0,
   riverWidth: 4,
-  landmarks: [
-    {
-      id: 'west-ruins-arch',
-      label: 'Collapsed Stone Arch',
-      position: { x: -13, y: 0, z: -6 },
-      description: 'Ancient masonry marking the old kingdom approach.',
-    },
-    {
-      id: 'east-sanctuary-pedestal',
-      label: 'East Bank Sanctuary',
-      position: { x: 13, y: 0, z: 4.5 },
-      description: 'Overgrown stone clearing overlooking the river chasm.',
-    },
-  ],
+  landmarks: [],
 };
 
 /**
- * Proposed Level 1 object world positions for Member C's LevelDefinition.
- * Only used by devMockBridge until Member C provides canonical WorldObject positions.
+ * Level 1 contract object positions used only by devMockBridge.
  */
 export const LEVEL1_PROPOSED_OBJECT_POSITIONS: Record<
   BrokenBridgeObjectId,
   WorldPosition
 > = {
-  'mature-tree': { x: -9.5, y: 0, z: -4.5 },
-  'seed-plot': { x: -3.5, y: 0, z: -2.4 },
+  'mature-tree': { x: -5, y: 0, z: -2 },
+  'seed-plot': { x: -3, y: 0, z: 0 },
   'river-bridge': { x: 0, y: 0, z: 0 },
-  'chrono-anchor': { x: 9.5, y: 0, z: 0 },
+  'chrono-anchor': { x: 6, y: 0, z: 0 },
 };
 
 export const LEVEL1_PROPOSED_INTERACTION_RADIUS = DEFAULT_INTERACTION_RADIUS;

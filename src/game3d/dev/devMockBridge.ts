@@ -1,7 +1,7 @@
 /**
  * DEV ONLY: In-memory mock bridge for standalone 3D development and preview.
  * Replaced by the real GameBridge (src/bridge/gameBridge.ts) + Member C's pure logic (src/logic/).
- * NOT a game-rules implementation.
+ * Implements the Level 1 contract for development only; never use as the production rules engine.
  */
 
 import type {
@@ -736,6 +736,17 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
       };
     }
 
+    const distanceToObject = Math.hypot(
+      state.player.position.x - obj.position.x,
+      state.player.position.z - obj.position.z,
+    );
+    if (distanceToObject > LEVEL1_PROPOSED_INTERACTION_RADIUS) {
+      return rejectCommand(
+        commandType,
+        `Move within ${LEVEL1_PROPOSED_INTERACTION_RADIUS} units of ${obj.name}.`,
+      );
+    }
+
     // Tutorial step guard
     if (state.tutorial?.isActive) {
       const tut = state.tutorial;
@@ -920,8 +931,8 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
       ...obj.statesByEra.FUTURE,
       stateKey: 'GIANT_TREE_ROOT_BRIDGE',
       description: 'A towering ancient tree whose roots stretch across the river.',
-      isSolid: true,
-      isWalkable: false,
+      isSolid: false,
+      isWalkable: true,
       treeGrowthState: 'GIANT_TREE_ROOT_BRIDGE',
     };
 
@@ -1099,6 +1110,34 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
           nextTutorial = advanceTutorialFromStep(nextTutorial, 5, 6, events);
         }
 
+        let nextPlayer = state.player;
+        if (
+          fromEra === 'FUTURE' &&
+          toEra !== 'FUTURE' &&
+          state.level.puzzle.futureRouteReady &&
+          state.level.objects['river-bridge']?.statesByEra.FUTURE.isWalkable &&
+          Math.abs(
+            state.player.position.x - state.level.layout.riverCenterX,
+          ) <= state.level.layout.riverWidth * 0.5
+        ) {
+          const westBank = state.level.layout.safeWestBankAnchor;
+          const eastBank = state.level.layout.safeEastBankAnchor;
+          const westDistance = Math.hypot(
+            state.player.position.x - westBank.x,
+            state.player.position.z - westBank.z,
+          );
+          const eastDistance = Math.hypot(
+            state.player.position.x - eastBank.x,
+            state.player.position.z - eastBank.z,
+          );
+          const safeBank = westDistance <= eastDistance ? westBank : eastBank;
+          nextPlayer = {
+            ...state.player,
+            position: { ...safeBank },
+            isMoving: false,
+          };
+        }
+
         const nextState: GameSessionState = {
           ...state,
           timeline: {
@@ -1108,6 +1147,7 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
             switchCount: state.timeline.switchCount + 1,
             lastTransition: transition,
           },
+          player: nextPlayer,
           tutorial: nextTutorial,
         };
         commitWithEvents(nextState, events);
@@ -1232,10 +1272,35 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
             true,
           );
         }
+        const anchor = state.level.objects['chrono-anchor'];
+        const anchorDistance = anchor
+          ? Math.hypot(
+              state.player.position.x - anchor.position.x,
+              state.player.position.z - anchor.position.z,
+            )
+          : Number.POSITIVE_INFINITY;
+        if (anchorDistance > LEVEL1_PROPOSED_INTERACTION_RADIUS) {
+          return rejectCommand(
+            command.type,
+            `Move within ${LEVEL1_PROPOSED_INTERACTION_RADIUS} units of the Chrono Anchor.`,
+          );
+        }
         if (!state.level.puzzle.futureRouteReady) {
           return rejectCommand(
             command.type,
             'Restore the giant root bridge before activating the Chrono Anchor.',
+            true,
+          );
+        }
+        const riverMaxX =
+          state.level.layout.riverCenterX + state.level.layout.riverWidth * 0.5;
+        if (
+          !state.level.objects['river-bridge']?.statesByEra.FUTURE.isWalkable ||
+          state.player.position.x <= riverMaxX
+        ) {
+          return rejectCommand(
+            command.type,
+            'Cross the giant root bridge to the East Bank before activating the Chrono Anchor.',
             true,
           );
         }

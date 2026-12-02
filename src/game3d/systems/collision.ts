@@ -324,7 +324,7 @@ export function findSafePosition(
   colliders: readonly Collider2D[],
   radius = 0.45,
   bounds: WorldBounds2D = DEFAULT_BOUNDS,
-  fallback: WorldPosition = { x: -4.5, y: 0, z: 0 },
+  fallback: WorldPosition = { x: -4, y: 0, z: 0 },
 ): WorldPosition {
   const clampedStart = clampToBounds(position.x, position.z, radius, bounds);
   const startCandidate: WorldPosition = {

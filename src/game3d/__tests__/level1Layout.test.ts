@@ -7,6 +7,30 @@ import {
 } from '../config/level1Layout';
 
 describe('Level 1 layout configuration', () => {
+  it('uses the exact Member C coordinates and river dimensions', () => {
+    expect(LEVEL1_PROPOSED_LAYOUT.playerSpawn).toEqual({ x: -6, y: 0, z: 0 });
+    expect(LEVEL1_PROPOSED_LAYOUT.safeWestBankAnchor).toEqual({
+      x: -4,
+      y: 0,
+      z: 0,
+    });
+    expect(LEVEL1_PROPOSED_LAYOUT.safeEastBankAnchor).toEqual({
+      x: 4,
+      y: 0,
+      z: 0,
+    });
+    expect(LEVEL1_PROPOSED_LAYOUT.riverCenterX).toBe(0);
+    expect(LEVEL1_PROPOSED_LAYOUT.riverWidth).toBe(4);
+    expect(LEVEL1_LAYOUT_CONFIG.bridgeRect.minX).toBe(-2);
+    expect(LEVEL1_LAYOUT_CONFIG.bridgeRect.maxX).toBe(2);
+    expect(LEVEL1_PROPOSED_OBJECT_POSITIONS).toEqual({
+      'mature-tree': { x: -5, y: 0, z: -2 },
+      'seed-plot': { x: -3, y: 0, z: 0 },
+      'river-bridge': { x: 0, y: 0, z: 0 },
+      'chrono-anchor': { x: 6, y: 0, z: 0 },
+    });
+  });
+
   it('validates proposed Level 1 layout, anchors, bridge span, and object placement', () => {
     const result = validateLevel1Layout(
       LEVEL1_PROPOSED_LAYOUT,
