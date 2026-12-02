@@ -22,77 +22,107 @@ export interface EraVisualConfig {
   accentGlowColor: string;
 }
 
-function createPlaceholderWorldEras(worldId: WorldId): Record<TimelineEra, EraVisualConfig> {
-  // PALETTE-ONLY PLACEHOLDERS for Worlds 2-5 until their respective phases (Phases 5-8).
+interface EraPalette {
+  backgroundColor: string;
+  fogColor: string;
+  groundColor: string;
+  bankColor: string;
+  waterColor: string;
+  directionalColor: string;
+  propPrimaryColor: string;
+  propSecondaryColor: string;
+}
+
+function createWorldEraConfigs(
+  worldId: WorldId,
+  palettes: Record<TimelineEra, EraPalette>,
+): Record<TimelineEra, EraVisualConfig> {
+  const eraSettings: Record<
+    TimelineEra,
+    {
+      fogNear: number;
+      fogFar: number;
+      ambientIntensity: number;
+      hemisphereIntensity: number;
+      directionalIntensity: number;
+      directionalPosition: readonly [number, number, number];
+    }
+  > = {
+    PAST: {
+      fogNear: 20,
+      fogFar: 62,
+      ambientIntensity: 0.52,
+      hemisphereIntensity: 0.68,
+      directionalIntensity: 1.45,
+      directionalPosition: [12, 16, 8],
+    },
+    PRESENT: {
+      fogNear: 17,
+      fogFar: 54,
+      ambientIntensity: 0.46,
+      hemisphereIntensity: 0.62,
+      directionalIntensity: 1.2,
+      directionalPosition: [10, 15, 10],
+    },
+    FUTURE: {
+      fogNear: 14,
+      fogFar: 48,
+      ambientIntensity: 0.42,
+      hemisphereIntensity: 0.74,
+      directionalIntensity: 1.25,
+      directionalPosition: [-10, 16, 8],
+    },
+  };
   const accents = DARK_CHRONO_COLORS.WORLD_ACCENTS[worldId];
 
   return {
-    PAST: {
-      backgroundColor: '#131824',
-      fogColor: '#181E2E',
-      fogNear: 20,
-      fogFar: 60,
-      ambientColor: DARK_CHRONO_COLORS.MOON_SILVER,
-      ambientIntensity: 0.5,
-      hemisphereSkyColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS.PAST,
-      hemisphereGroundColor: DARK_CHRONO_COLORS.SECONDARY_BACKGROUND,
-      hemisphereIntensity: 0.65,
-      directionalColor: accents.primary,
-      directionalIntensity: 1.35,
-      directionalPosition: [12, 16, 8],
-      groundColor: '#1E2538',
-      bankColor: '#263047',
-      waterColor: accents.secondary,
-      propPrimaryColor: accents.primary,
-      propSecondaryColor: accents.secondary,
-      accentGlowColor: DARK_CHRONO_COLORS.CHRONO_CYAN,
-    },
-    PRESENT: {
-      backgroundColor: DARK_CHRONO_COLORS.MAIN_BACKGROUND,
-      fogColor: '#141B2D',
-      fogNear: 18,
-      fogFar: 56,
-      ambientColor: DARK_CHRONO_COLORS.MOON_SILVER,
-      ambientIntensity: 0.45,
-      hemisphereSkyColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS.PRESENT,
-      hemisphereGroundColor: DARK_CHRONO_COLORS.SECONDARY_BACKGROUND,
-      hemisphereIntensity: 0.6,
-      directionalColor: DARK_CHRONO_COLORS.MOON_SILVER,
-      directionalIntensity: 1.25,
-      directionalPosition: [10, 15, 10],
-      groundColor: DARK_CHRONO_COLORS.SECONDARY_BACKGROUND,
-      bankColor: '#202942',
-      waterColor: '#1B5A73',
-      propPrimaryColor: accents.secondary,
-      propSecondaryColor: accents.primary,
-      accentGlowColor: DARK_CHRONO_COLORS.CHRONO_CYAN,
-    },
-    FUTURE: {
-      backgroundColor: '#121022',
-      fogColor: '#1A1633',
-      fogNear: 16,
-      fogFar: 54,
-      ambientColor: '#B5B8D8',
-      ambientIntensity: 0.42,
-      hemisphereSkyColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS.FUTURE,
-      hemisphereGroundColor: '#141528',
-      hemisphereIntensity: 0.72,
-      directionalColor: accents.primary,
-      directionalIntensity: 1.2,
-      directionalPosition: [-10, 16, 8],
-      groundColor: '#171930',
-      bankColor: '#212242',
-      waterColor: '#2C3F6B',
-      propPrimaryColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS.FUTURE,
-      propSecondaryColor: accents.secondary,
-      accentGlowColor: DARK_CHRONO_COLORS.CHRONO_CYAN,
-    },
+    PAST: createEraVisual(palettes.PAST, eraSettings.PAST, accents, 'PAST'),
+    PRESENT: createEraVisual(
+      palettes.PRESENT,
+      eraSettings.PRESENT,
+      accents,
+      'PRESENT',
+    ),
+    FUTURE: createEraVisual(
+      palettes.FUTURE,
+      eraSettings.FUTURE,
+      accents,
+      'FUTURE',
+    ),
+  };
+}
+
+function createEraVisual(
+  palette: EraPalette,
+  settings: {
+    fogNear: number;
+    fogFar: number;
+    ambientIntensity: number;
+    hemisphereIntensity: number;
+    directionalIntensity: number;
+    directionalPosition: readonly [number, number, number];
+  },
+  accents: { readonly primary: string; readonly secondary: string },
+  era: TimelineEra,
+): EraVisualConfig {
+  return {
+    ...palette,
+    ...settings,
+    ambientColor: era === 'FUTURE' ? '#B8BEE0' : DARK_CHRONO_COLORS.MOON_SILVER,
+    hemisphereSkyColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS[era],
+    hemisphereGroundColor:
+      era === 'FUTURE'
+        ? DARK_CHRONO_COLORS.MAIN_BACKGROUND
+        : DARK_CHRONO_COLORS.SECONDARY_BACKGROUND,
+    directionalColor:
+      palette.directionalColor || accents.primary,
+    accentGlowColor:
+      era === 'FUTURE' ? DARK_CHRONO_COLORS.TIMELINE_ACCENTS.FUTURE : accents.secondary,
   };
 }
 
 /**
  * Era visual presets for all 5 worlds across PAST (1920), PRESENT (2026), and FUTURE (2126).
- * World 1 (The Lost Kingdom) uses dedicated doc-faithful visuals; Worlds 2-5 use palette placeholders.
  */
 export const WORLD_ERA_VISUAL_CONFIGS: Record<
   WorldId,
@@ -163,10 +193,134 @@ export const WORLD_ERA_VISUAL_CONFIGS: Record<
       accentGlowColor: DARK_CHRONO_COLORS.CHRONO_CYAN,
     },
   },
-  'world-2': createPlaceholderWorldEras('world-2'),
-  'world-3': createPlaceholderWorldEras('world-3'),
-  'world-4': createPlaceholderWorldEras('world-4'),
-  'world-5': createPlaceholderWorldEras('world-5'),
+  'world-2': createWorldEraConfigs('world-2', {
+    PAST: {
+      backgroundColor: '#17202B',
+      fogColor: '#273749',
+      groundColor: '#39424C',
+      bankColor: '#4C5962',
+      waterColor: '#22556A',
+      directionalColor: '#A8B9C9',
+      propPrimaryColor: '#728DA4',
+      propSecondaryColor: '#4C8793',
+    },
+    PRESENT: {
+      backgroundColor: '#101722',
+      fogColor: '#1B2A3A',
+      groundColor: '#252F3E',
+      bankColor: '#303C4D',
+      waterColor: '#174B63',
+      directionalColor: '#9BB3CA',
+      propPrimaryColor: '#5B86B5',
+      propSecondaryColor: '#267D8E',
+    },
+    FUTURE: {
+      backgroundColor: '#0E1723',
+      fogColor: '#1B2D3C',
+      groundColor: '#1B2837',
+      bankColor: '#25394A',
+      waterColor: '#1C6179',
+      directionalColor: '#82D3D7',
+      propPrimaryColor: '#42BFC2',
+      propSecondaryColor: '#5B86B5',
+    },
+  }),
+  'world-3': createWorldEraConfigs('world-3', {
+    PAST: {
+      backgroundColor: '#102129',
+      fogColor: '#1B3942',
+      groundColor: '#24464B',
+      bankColor: '#31605C',
+      waterColor: '#1B7183',
+      directionalColor: '#8DD9D2',
+      propPrimaryColor: '#3AA9A7',
+      propSecondaryColor: '#6CD9C4',
+    },
+    PRESENT: {
+      backgroundColor: '#0C1C29',
+      fogColor: '#174051',
+      groundColor: '#1C3B4D',
+      bankColor: '#295064',
+      waterColor: '#147A91',
+      directionalColor: '#5FC7D6',
+      propPrimaryColor: '#2D88B8',
+      propSecondaryColor: '#3AD4C0',
+    },
+    FUTURE: {
+      backgroundColor: '#101A34',
+      fogColor: '#23365D',
+      groundColor: '#253956',
+      bankColor: '#315275',
+      waterColor: '#2A82A1',
+      directionalColor: '#9B9AF0',
+      propPrimaryColor: '#3AD4C0',
+      propSecondaryColor: '#9169DC',
+    },
+  }),
+  'world-4': createWorldEraConfigs('world-4', {
+    PAST: {
+      backgroundColor: '#17162A',
+      fogColor: '#292543',
+      groundColor: '#34324C',
+      bankColor: '#48415F',
+      waterColor: '#394D71',
+      directionalColor: '#B29AE0',
+      propPrimaryColor: '#765FAD',
+      propSecondaryColor: '#42BFC2',
+    },
+    PRESENT: {
+      backgroundColor: '#101522',
+      fogColor: '#211D3A',
+      groundColor: '#24283D',
+      bankColor: '#34334F',
+      waterColor: '#2B3E67',
+      directionalColor: '#9D8AF0',
+      propPrimaryColor: '#9169DC',
+      propSecondaryColor: '#42D9D0',
+    },
+    FUTURE: {
+      backgroundColor: '#100D24',
+      fogColor: '#21163F',
+      groundColor: '#1A1836',
+      bankColor: '#302454',
+      waterColor: '#443879',
+      directionalColor: '#C08BFF',
+      propPrimaryColor: '#B189F0',
+      propSecondaryColor: '#42D9D0',
+    },
+  }),
+  'world-5': createWorldEraConfigs('world-5', {
+    PAST: {
+      backgroundColor: '#1B1428',
+      fogColor: '#38244B',
+      groundColor: '#46314C',
+      bankColor: '#59415C',
+      waterColor: '#543B6E',
+      directionalColor: '#E1B767',
+      propPrimaryColor: '#B28A4D',
+      propSecondaryColor: '#8B70C9',
+    },
+    PRESENT: {
+      backgroundColor: '#151126',
+      fogColor: '#2C2042',
+      groundColor: '#322743',
+      bankColor: '#473352',
+      waterColor: '#493E72',
+      directionalColor: '#C2A0F0',
+      propPrimaryColor: '#9169DC',
+      propSecondaryColor: '#D6A84F',
+    },
+    FUTURE: {
+      backgroundColor: '#100C20',
+      fogColor: '#231637',
+      groundColor: '#20182F',
+      bankColor: '#39284A',
+      waterColor: '#59437C',
+      directionalColor: '#F0C876',
+      propPrimaryColor: '#D6A84F',
+      propSecondaryColor: '#B18AE7',
+    },
+  }),
 };
 
 export function getEraVisualConfig(

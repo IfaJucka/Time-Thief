@@ -3,7 +3,6 @@ import type {
   EnergyWellDefinition,
   EraObjectState,
   WorldObject,
-  WorldObjectId,
 } from '../../shared';
 import { useGameSelector } from '../bridge';
 import { CONTROLS } from '../config/controls';
@@ -11,8 +10,8 @@ import {
   BridgeView,
   ChronoAnchorView,
   EnergyWellView,
-  LandmarkView,
   SeedPlotView,
+  StateObjectView,
   TreeView,
   type ObjectVisualFlags,
 } from './ObjectViews';
@@ -78,6 +77,10 @@ export const ObjectRenderer = memo(function ObjectRenderer({
         : [],
     [energyWells, activeEra],
   );
+  const energyWellIds = useMemo(
+    () => new Set(energyWells?.map((well) => well.id) ?? []),
+    [energyWells],
+  );
 
   if (!objects) {
     return null;
@@ -87,7 +90,7 @@ export const ObjectRenderer = memo(function ObjectRenderer({
     <group name="state-driven-object-renderer">
       {objectList.map((obj) => {
         const eraState = obj.statesByEra[activeEra];
-        if (!eraState.isVisible) {
+        if (!eraState.isVisible || (obj.type === 'ENERGY_WELL' && energyWellIds.has(obj.id))) {
           return null;
         }
 
@@ -145,14 +148,27 @@ export const ObjectRenderer = memo(function ObjectRenderer({
                 flags={flags}
               />
             );
+          case 'ENERGY_WELL':
+          case 'MECHANISM':
+          case 'PLATFORM':
+          case 'ENDING_PEDESTAL':
+          case 'RIVER':
+          case 'LANDMARK':
           default:
-            return <LandmarkView key={obj.id} obj={obj} flags={flags} />;
+            return (
+              <StateObjectView
+                key={obj.id}
+                obj={obj}
+                eraState={eraState}
+                flags={flags}
+              />
+            );
         }
       })}
 
       {visibleWells.map((well) => {
         const wellFlags: ObjectVisualFlags = {
-          isFocused: effectiveFocusedId === (well.id as WorldObjectId),
+          isFocused: effectiveFocusedId === well.id,
           isHovered: hoveredId === well.id,
           isTutorialHighlighted: highlightedObjectId === well.id,
           rejectedUntilMs:

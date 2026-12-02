@@ -8,7 +8,7 @@ import {
   useGameSelector,
   useWorld3DEvents,
 } from '../bridge';
-import { LEVEL1_LAYOUT_CONFIG } from '../config/level1Layout';
+import { getLevelVisualDef } from '../levels';
 import {
   buildColliders,
   findSafePosition,
@@ -56,9 +56,10 @@ export function PlayerController({
 
   const screen = useGameSelector((s) => s?.screen ?? 'MENU');
   const levelId = useGameSelector((s) => s?.level.levelId ?? null);
+  const visualDef = getLevelVisualDef(levelId);
   const startedAtMs = useGameSelector((s) => s?.progress.startedAtMs ?? 0);
   const playerSpawn = useGameSelector(
-    (s) => s?.level.layout.playerSpawn ?? { x: 0, y: 0, z: 0 },
+    (s) =>     s?.level.layout.playerSpawn ?? visualDef.spawn,
     (a, b) => a.x === b.x && a.y === b.y && a.z === b.z,
   );
 
@@ -124,22 +125,55 @@ export function PlayerController({
       const bridgeObj =
         state.level.objects['river-bridge'] ??
         Object.values(state.level.objects).find((obj) => obj.type === 'BRIDGE');
-      const isWalkable = bridgeObj
-        ? bridgeObj.statesByEra[activeEra].isWalkable
-        : false;
+      const walkableFeature = visualDef.terrainFeatures?.find(
+        (feature) =>
+          Boolean(
+            feature.stateObjectId &&
+              state.level.objects[feature.stateObjectId]?.statesByEra[activeEra]
+                .isWalkable,
+          ),
+      );
+      const isWalkable =
+        Boolean(bridgeObj?.statesByEra[activeEra].isWalkable) ||
+        Boolean(walkableFeature) ||
+        Object.values(state.level.objects).some(
+          (obj) =>
+            (obj.type === 'PLATFORM' || obj.type === 'RIVER') &&
+            obj.statesByEra[activeEra].isWalkable,
+        );
 
       if (!isWalkable) {
         console.warn(
-          `[GuidedCrossing] Bridge is not walkable in era ${activeEra}; ignoring request.`,
+          `[GuidedCrossing] No walkable crossing exists in era ${activeEra}; ignoring request.`,
         );
         return;
       }
 
-      collidersRef.current = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      const bridgeRect = walkableFeature?.walkableBounds ?? {
+        minX: Math.min(
+          state.level.layout.safeWestBankAnchor.x,
+          state.level.layout.safeEastBankAnchor.x,
+        ),
+        maxX: Math.max(
+          state.level.layout.safeWestBankAnchor.x,
+          state.level.layout.safeEastBankAnchor.x,
+        ),
+        minZ:
+          (state.level.layout.safeWestBankAnchor.z +
+            state.level.layout.safeEastBankAnchor.z) *
+            0.5 -
+          1.6,
+        maxZ:
+          (state.level.layout.safeWestBankAnchor.z +
+            state.level.layout.safeEastBankAnchor.z) *
+            0.5 +
+          1.6,
+      };
+      collidersRef.current = buildColliders(state, visualDef);
       const path = buildGuidedCrossingPath(
         state.level.layout.safeWestBankAnchor,
         state.level.layout.safeEastBankAnchor,
-        LEVEL1_LAYOUT_CONFIG.bridgeRect,
+        bridgeRect,
       );
 
       guidedStateRef.current = {
@@ -152,7 +186,7 @@ export function PlayerController({
         isInputLockedRef.current = true;
       }
     });
-  }, [bridge, isInputLockedRef]);
+  }, [bridge, isInputLockedRef, visualDef]);
 
   // Spawn & reset on level start/restart
   useEffect(() => {
@@ -164,7 +198,7 @@ export function PlayerController({
     const sessionKey = `${levelId}:${startedAtMs}`;
     if (lastSessionKeyRef.current !== sessionKey) {
       lastSessionKeyRef.current = sessionKey;
-      collidersRef.current = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      collidersRef.current = buildColliders(state, visualDef);
       guidedStateRef.current = {
         active: false,
         waypoints: [],
@@ -183,11 +217,11 @@ export function PlayerController({
   // Rebuild colliders and perform safe relocation after TIMELINE_CHANGED or OBJECT_STATE_CHANGED
   useWorld3DEvents({
     onStateSync: (state) => {
-      collidersRef.current = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      collidersRef.current = buildColliders(state, visualDef);
       followAuthoritativePosition(state);
     },
     onTimelineChanged: (_event, state) => {
-      const nextColliders = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      const nextColliders = buildColliders(state, visualDef);
       collidersRef.current = nextColliders;
 
       const currentPos: WorldPosition = {
@@ -202,16 +236,16 @@ export function PlayerController({
       if (
         isPositionBlocked(
           currentPos,
-          LEVEL1_LAYOUT_CONFIG.playerRadius,
+          visualDef.playerRadius,
           nextColliders,
-          LEVEL1_LAYOUT_CONFIG.worldBounds,
+          visualDef.bounds,
         )
       ) {
         const safe = findSafePosition(
           currentPos,
           nextColliders,
-          LEVEL1_LAYOUT_CONFIG.playerRadius,
-          LEVEL1_LAYOUT_CONFIG.worldBounds,
+          visualDef.playerRadius,
+          visualDef.bounds,
           state.level.layout.safeWestBankAnchor,
         );
         applyTransform(safe, rotationYRef.current);
@@ -220,7 +254,7 @@ export function PlayerController({
       }
     },
     onObjectStateChanged: (_event, state) => {
-      const nextColliders = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+      const nextColliders = buildColliders(state, visualDef);
       collidersRef.current = nextColliders;
 
       const currentPos: WorldPosition = {
@@ -236,16 +270,16 @@ export function PlayerController({
       if (
         isPositionBlocked(
           currentPos,
-          LEVEL1_LAYOUT_CONFIG.playerRadius,
+          visualDef.playerRadius,
           nextColliders,
-          LEVEL1_LAYOUT_CONFIG.worldBounds,
+          visualDef.bounds,
         )
       ) {
         const safe = findSafePosition(
           currentPos,
           nextColliders,
-          LEVEL1_LAYOUT_CONFIG.playerRadius,
-          LEVEL1_LAYOUT_CONFIG.worldBounds,
+          visualDef.playerRadius,
+          visualDef.bounds,
           state.level.layout.safeWestBankAnchor,
         );
         applyTransform(safe, rotationYRef.current);
@@ -310,9 +344,9 @@ export function PlayerController({
         const snapped = resolveMovement(
           { x: currX, y: playerPositionRef.current.y, z: currZ },
           { x: dx, z: dz },
-          LEVEL1_LAYOUT_CONFIG.playerRadius,
+          visualDef.playerRadius,
           collidersRef.current,
-          LEVEL1_LAYOUT_CONFIG.worldBounds,
+          visualDef.bounds,
         );
         applyTransform(snapped, rotationYRef.current);
         guided.waypointIndex += 1;
@@ -324,9 +358,9 @@ export function PlayerController({
         const resolved = resolveMovement(
           { x: currX, y: playerPositionRef.current.y, z: currZ },
           { x: dirX * step, z: dirZ * step },
-          LEVEL1_LAYOUT_CONFIG.playerRadius,
+          visualDef.playerRadius,
           collidersRef.current,
-          LEVEL1_LAYOUT_CONFIG.worldBounds,
+          visualDef.bounds,
         );
         const targetYaw = Math.atan2(dirX, dirZ);
         const nextYaw = shortestAngleLerp(
@@ -396,9 +430,9 @@ export function PlayerController({
         x: moveDirVec.current.x * stepDistance,
         z: moveDirVec.current.z * stepDistance,
       },
-      LEVEL1_LAYOUT_CONFIG.playerRadius,
+      visualDef.playerRadius,
       collidersRef.current,
-      LEVEL1_LAYOUT_CONFIG.worldBounds,
+      visualDef.bounds,
     );
 
     const targetYaw = Math.atan2(moveDirVec.current.x, moveDirVec.current.z);

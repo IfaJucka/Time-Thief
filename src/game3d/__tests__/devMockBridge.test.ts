@@ -5,11 +5,13 @@ import {
   CHRONO_TRANSFER_COST,
   MVP_LEVEL_ID,
 } from '../../shared';
-import { LEVEL1_LAYOUT_CONFIG } from '../config/level1Layout';
 import { createDevMockBridge } from '../dev/devMockBridge';
+import { getLevelVisualDef } from '../levels';
 import { buildColliders, resolveMovement } from '../systems/collision';
 
 describe('devMockBridge (DEV ONLY)', () => {
+  const level1 = getLevelVisualDef(MVP_LEVEL_ID);
+
   it('creates a valid GameSessionState for Level 1 broken-bridge', () => {
     const bridge = createDevMockBridge();
     expect(bridge.isReady()).toBe(true);
@@ -50,6 +52,26 @@ describe('devMockBridge (DEV ONLY)', () => {
       y: 0,
       z: 0,
     });
+  });
+
+  it('loads proposed levels as explore-only and rejects their puzzle actions', () => {
+    const bridge = createDevMockBridge();
+    const start = bridge.startLevel('powerless');
+    expect(start.ok).toBe(true);
+    expect(bridge.getState()?.level.levelNumber).toBe(7);
+    expect(bridge.getState()?.level.worldId).toBe('world-2');
+    expect(bridge.getState()?.player.position).toEqual({ x: -17, y: 0, z: 6 });
+
+    const rejected = bridge.requestChronoAction({
+      action: 'EXTRACT_TIME',
+      targetObjectId: 'generator-alpha',
+      era: 'PAST',
+    });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(rejected.error.code).toBe('ACTION_REJECTED');
+      expect(rejected.error.message).toContain('explore-only');
+    }
   });
 
   it('switches timeline eras and emits TIMELINE_CHANGED with valid metadata', () => {
@@ -106,13 +128,13 @@ describe('devMockBridge (DEV ONLY)', () => {
     bridge.subscribeToEvents((evt) => events.push(evt.type));
 
     // The river is blocked in every era until the seed is infused.
-    const preColliders = buildColliders(bridge.getState()!, LEVEL1_LAYOUT_CONFIG);
+    const preColliders = buildColliders(bridge.getState()!, level1);
     const blockedAttempt = resolveMovement(
       { x: -2.5, y: 0, z: 0 },
       { x: 1.5, z: 0 },
-      LEVEL1_LAYOUT_CONFIG.playerRadius,
+      level1.playerRadius,
       preColliders,
-      LEVEL1_LAYOUT_CONFIG.worldBounds,
+      level1.bounds,
     );
     expect(blockedAttempt.x).toBeLessThanOrEqual(-2.0);
     bridge.requestTimelineChange('FUTURE');
@@ -122,9 +144,9 @@ describe('devMockBridge (DEV ONLY)', () => {
     const futureBlocked = resolveMovement(
       { x: -2.5, y: 0, z: 0 },
       { x: 1.5, z: 0 },
-      LEVEL1_LAYOUT_CONFIG.playerRadius,
-      buildColliders(bridge.getState()!, LEVEL1_LAYOUT_CONFIG),
-      LEVEL1_LAYOUT_CONFIG.worldBounds,
+      level1.playerRadius,
+      buildColliders(bridge.getState()!, level1),
+      level1.bounds,
     );
     expect(futureBlocked.x).toBeLessThanOrEqual(-2.0);
     bridge.requestTimelineChange('PRESENT');
@@ -137,9 +159,9 @@ describe('devMockBridge (DEV ONLY)', () => {
     const presentBlocked = resolveMovement(
       { x: -2.5, y: 0, z: 0 },
       { x: 1.5, z: 0 },
-      LEVEL1_LAYOUT_CONFIG.playerRadius,
-      buildColliders(bridge.getState()!, LEVEL1_LAYOUT_CONFIG),
-      LEVEL1_LAYOUT_CONFIG.worldBounds,
+      level1.playerRadius,
+      buildColliders(bridge.getState()!, level1),
+      level1.bounds,
     );
     expect(presentBlocked.x).toBeLessThanOrEqual(-2.0);
 
@@ -192,15 +214,15 @@ describe('devMockBridge (DEV ONLY)', () => {
     expect(
       bridge.getState()?.level.objects['river-bridge']?.statesByEra.FUTURE.isWalkable,
     ).toBe(true);
-    const postColliders = buildColliders(bridge.getState()!, LEVEL1_LAYOUT_CONFIG);
+    const postColliders = buildColliders(bridge.getState()!, level1);
     let crossedPos = { x: -4, y: 0, z: 0 };
     for (let step = 0; step < 40; step += 1) {
       crossedPos = resolveMovement(
         crossedPos,
         { x: 0.2, z: 0 },
-        LEVEL1_LAYOUT_CONFIG.playerRadius,
+        level1.playerRadius,
         postColliders,
-        LEVEL1_LAYOUT_CONFIG.worldBounds,
+        level1.bounds,
       );
     }
     expect(crossedPos.x).toBeGreaterThan(3);

@@ -14,6 +14,7 @@ import { LEVEL1_PROPOSED_LAYOUT } from '../config/level1Layout';
 import { createDevMockBridge } from '../dev/devMockBridge';
 import { EffectsManager } from '../effects/EffectsManager';
 import { EnvironmentManager } from '../environment/EnvironmentManager';
+import { LEVEL_VISUAL_DEFS } from '../levels';
 import { PlayerController } from '../player/PlayerController';
 import { requestGuidedCrossing } from '../systems/guidedCrossing';
 import { InteractionSystem } from '../systems/InteractionSystem';
@@ -65,6 +66,20 @@ function DevShortcuts({ enabled }: { enabled: boolean }) {
         } else {
           bridge.advanceTutorial();
         }
+      } else if (event.key === '[' || event.key === ']') {
+        const currentLevelId = bridge.getState()?.level.levelId;
+        const currentIndex = LEVEL_VISUAL_DEFS.findIndex(
+          (level) => level.id === currentLevelId,
+        );
+        const direction = event.key === '[' ? -1 : 1;
+        const nextIndex =
+          (currentIndex + direction + LEVEL_VISUAL_DEFS.length) %
+          LEVEL_VISUAL_DEFS.length;
+        event.preventDefault();
+        bridge.dispatchCommand({
+          type: 'START_LEVEL',
+          levelId: LEVEL_VISUAL_DEFS[nextIndex]!.id,
+        });
       }
     };
 

@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useGameSelector } from '../bridge';
 import { getEraVisualConfig, type EraVisualConfig } from '../config/worldConfigs';
+import { getLevelVisualDef } from '../levels';
 import { LowPolyEnvironment } from './LowPolyEnvironment';
 import { getWorldKit } from './kits';
 
@@ -42,6 +43,7 @@ function ActiveEnvironmentScene() {
   const worldId = useGameSelector((s) => s?.level.worldId ?? 'world-1');
   const activeEra = useGameSelector((s) => s?.timeline.activeEra ?? 'PAST');
   const level = useGameSelector((s) => s?.level ?? null);
+  const visualDef = getLevelVisualDef(level?.levelId);
 
   const targetConfig = useMemo(
     () => getEraVisualConfig(worldId, activeEra),
@@ -217,6 +219,7 @@ function ActiveEnvironmentScene() {
         era={activeEra}
         visualConfig={targetConfig}
         level={level}
+        visualDef={visualDef}
       />
     </>
   );

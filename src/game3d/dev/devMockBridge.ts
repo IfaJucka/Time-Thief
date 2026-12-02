@@ -1,7 +1,7 @@
 /**
  * DEV ONLY: In-memory mock bridge for standalone 3D development and preview.
  * Replaced by the real GameBridge (src/bridge/gameBridge.ts) + Member C's pure logic (src/logic/).
- * Implements the Level 1 contract for development only; never use as the production rules engine.
+ * Simulates the Level 1 contract only; other levels are explore-only, never production rules.
  */
 
 import type {
@@ -49,6 +49,8 @@ import {
   WORLD_IDS,
 } from '../../shared';
 import type { Game3DBridge } from '../bridge';
+import { getLevelVisualDef } from '../levels';
+import type { LevelVisualDef } from '../levels';
 import {
   LEVEL1_PROPOSED_INTERACTION_RADIUS,
   LEVEL1_PROPOSED_LAYOUT,
@@ -430,6 +432,44 @@ function createLevel1Objects(): Record<WorldObjectId, WorldObject> {
   };
 }
 
+function createExploreLevelObjects(
+  visualDef: LevelVisualDef,
+): Record<WorldObjectId, WorldObject> {
+  const objects: Record<WorldObjectId, WorldObject> = {};
+  for (const visualObject of visualDef.objects) {
+    const makeEraState = (era: TimelineEra): EraObjectState => ({
+      era,
+      stateKey: `PROPOSED_${era}`,
+      description: `${visualDef.status} visual object; puzzle rules are not simulated.`,
+      isVisible: true,
+      isSolid:
+        visualObject.type !== 'RIVER' && visualObject.type !== 'PLATFORM',
+      isWalkable: visualObject.type === 'PLATFORM',
+      canExtractTime: false,
+      canReceiveTime: false,
+      extractableEssence: null,
+      acceptedEssence: null,
+    });
+    const name = visualObject.id
+      .split('-')
+      .map((word) => `${word[0]?.toUpperCase() ?? ''}${word.slice(1)}`)
+      .join(' ');
+    objects[visualObject.id] = {
+      id: visualObject.id,
+      name,
+      type: visualObject.type,
+      position: { ...visualObject.position },
+      interactionRadius: LEVEL1_PROPOSED_INTERACTION_RADIUS,
+      statesByEra: {
+        PAST: makeEraState('PAST'),
+        PRESENT: makeEraState('PRESENT'),
+        FUTURE: makeEraState('FUTURE'),
+      },
+    };
+  }
+  return objects;
+}
+
 function createInitialWorldProgress(): WorldProgressState {
   const worlds = WORLD_IDS.reduce(
     (acc, worldId, index) => {
@@ -488,6 +528,37 @@ function createInitialSessionState(
   enableTutorial = false,
 ): GameSessionState {
   const now = Date.now();
+  const visualDef = getLevelVisualDef(levelId);
+  const isBrokenBridge = visualDef.id === MVP_LEVEL_ID;
+  const resolvedLevelId = visualDef.id;
+  const layout = isBrokenBridge
+    ? {
+        ...LEVEL1_PROPOSED_LAYOUT,
+        playerSpawn: { ...LEVEL1_PROPOSED_LAYOUT.playerSpawn },
+        safeWestBankAnchor: { ...LEVEL1_PROPOSED_LAYOUT.safeWestBankAnchor },
+        safeEastBankAnchor: { ...LEVEL1_PROPOSED_LAYOUT.safeEastBankAnchor },
+        landmarks: LEVEL1_PROPOSED_LAYOUT.landmarks.map((landmark) => ({
+          ...landmark,
+          position: { ...landmark.position },
+        })),
+      }
+    : {
+        levelId: resolvedLevelId,
+        playerSpawn: { ...visualDef.spawn },
+        safeWestBankAnchor: {
+          x: visualDef.bounds.minX + 3,
+          y: visualDef.spawn.y,
+          z: visualDef.spawn.z,
+        },
+        safeEastBankAnchor: {
+          x: visualDef.bounds.maxX - 3,
+          y: visualDef.spawn.y,
+          z: visualDef.spawn.z,
+        },
+        riverCenterX: 0,
+        riverWidth: 0,
+        landmarks: [],
+      };
   return {
     screen: 'PLAYING',
     timeline: {
@@ -505,34 +576,28 @@ function createInitialSessionState(
     },
     player: {
       characterId,
-      position: { ...LEVEL1_PROPOSED_LAYOUT.playerSpawn },
+      position: { ...visualDef.spawn },
       rotationY: 0,
       isMoving: false,
       nearbyObjectId: null,
       inspectedObjectId: null,
     },
     level: {
-      levelId,
-      levelNumber: 1,
-      worldId: 'world-1',
-      title: 'The Broken Bridge',
-      layout: {
-        ...LEVEL1_PROPOSED_LAYOUT,
-        playerSpawn: { ...LEVEL1_PROPOSED_LAYOUT.playerSpawn },
-        safeWestBankAnchor: { ...LEVEL1_PROPOSED_LAYOUT.safeWestBankAnchor },
-        safeEastBankAnchor: { ...LEVEL1_PROPOSED_LAYOUT.safeEastBankAnchor },
-        landmarks: LEVEL1_PROPOSED_LAYOUT.landmarks.map((l) => ({
-          ...l,
-          position: { ...l.position },
-        })),
-      },
-      objects: createLevel1Objects(),
+      levelId: resolvedLevelId,
+      levelNumber: visualDef.levelNumber,
+      worldId: visualDef.worldId,
+      title: visualDef.title,
+      layout,
+      objects: isBrokenBridge
+        ? createLevel1Objects()
+        : createExploreLevelObjects(visualDef),
       energyWells: [],
       puzzle: {
-        puzzleId: `puzzle-${levelId}`,
-        levelId,
+        puzzleId: `puzzle-${resolvedLevelId}`,
+        levelId: resolvedLevelId,
         status: 'IN_PROGRESS',
-        objectives: [
+        objectives: isBrokenBridge
+          ? [
           {
             id: 'extract-mature-tree',
             description: 'Extract Growth Time from the Mature Tree in 1920.',
@@ -557,7 +622,8 @@ function createInitialSessionState(
             completed: false,
             orderIndex: 3,
           },
-        ],
+          ]
+          : [],
         futureRouteReady: false,
         solvedAtMs: null,
       },
@@ -569,7 +635,7 @@ function createInitialSessionState(
       totalActionsTaken: 0,
     },
     worldProgress: createInitialWorldProgress(),
-    tutorial: enableTutorial ? buildTutorialState(1) : null,
+    tutorial: enableTutorial && isBrokenBridge ? buildTutorialState(1) : null,
     selectedEnding: null,
     eventHistory: [],
     completionInfo: null,
@@ -577,7 +643,7 @@ function createInitialSessionState(
 }
 
 /**
- * Creates a standalone DEV-ONLY mock implementation of Game3DBridge for Level 1.
+ * Creates a standalone DEV-ONLY mock implementation; only Level 1 puzzle rules are simulated.
  * Defaults to free-play mode (`tutorial: null`); pass `{ enableTutorial: true }` or
  * dispatch `REPLAY_TUTORIAL` to test the strict 9-step Chrono Guide flow.
  */
@@ -1154,12 +1220,24 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
         return okResponse(command.type, events);
       }
       case 'EXTRACT_TIME':
+        if (state.level.levelId !== MVP_LEVEL_ID) {
+          return rejectCommand(
+            command.type,
+            `DEV MOCK: Level ${state.level.levelNumber} is explore-only; puzzle interactions are not simulated.`,
+          );
+        }
         return handleChronoAction({
           action: 'EXTRACT_TIME',
           targetObjectId: command.targetObjectId,
           era: command.era ?? state.timeline.activeEra,
         });
       case 'TRANSFER_TIME':
+        if (state.level.levelId !== MVP_LEVEL_ID) {
+          return rejectCommand(
+            command.type,
+            `DEV MOCK: Level ${state.level.levelNumber} is explore-only; puzzle interactions are not simulated.`,
+          );
+        }
         return handleChronoAction({
           action: 'TRANSFER_TIME',
           targetObjectId: command.targetObjectId,
@@ -1216,6 +1294,12 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
         return okResponse(command.type);
       }
       case 'COLLECT_ENERGY_WELL': {
+        if (state.level.levelId !== MVP_LEVEL_ID) {
+          return rejectCommand(
+            command.type,
+            `DEV MOCK: Level ${state.level.levelNumber} is explore-only; puzzle interactions are not simulated.`,
+          );
+        }
         const well = state.level.energyWells.find(
           (w) =>
             w.id === command.energyWellId &&
@@ -1259,6 +1343,12 @@ export function createDevMockBridge(options: DevMockBridgeOptions = {}): DevMock
         return okResponse(command.type, events);
       }
       case 'ACTIVATE_ANCHOR': {
+        if (state.level.levelId !== MVP_LEVEL_ID) {
+          return rejectCommand(
+            command.type,
+            `DEV MOCK: Level ${state.level.levelNumber} is explore-only; puzzle interactions are not simulated.`,
+          );
+        }
         if (command.targetObjectId !== 'chrono-anchor') {
           return rejectCommand(
             command.type,

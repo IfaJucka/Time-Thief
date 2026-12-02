@@ -886,3 +886,176 @@ export function LandmarkView({
     </InteractiveWrapper>
   );
 }
+
+export function StateObjectView({
+  obj,
+  eraState,
+  flags,
+}: {
+  obj: WorldObject;
+  eraState: EraObjectState;
+  flags: ObjectVisualFlags;
+}) {
+  const resources = useMemo(() => {
+    const boxGeom = new THREE.BoxGeometry(1, 1, 1);
+    const cylinderGeom = new THREE.CylinderGeometry(0.55, 0.75, 0.35, 7);
+    const planeGeom = new THREE.PlaneGeometry(1, 1);
+    const crystalGeom = new THREE.DodecahedronGeometry(0.42, 0);
+    const material = new THREE.MeshStandardMaterial({
+      color: eraState.isWalkable ? '#42BFC2' : '#59647A',
+      emissive: eraState.isWalkable ? '#1A626A' : '#000000',
+      emissiveIntensity: eraState.isWalkable ? 0.4 : 0,
+      roughness: 0.76,
+      transparent: !eraState.isSolid,
+      opacity: eraState.isSolid ? 1 : 0.72,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    });
+    const accentMaterial = new THREE.MeshStandardMaterial({
+      color: '#D6A84F',
+      emissive: eraState.isWalkable ? '#42BFC2' : '#000000',
+      emissiveIntensity: eraState.isWalkable ? 0.35 : 0,
+      roughness: 0.48,
+      flatShading: true,
+    });
+    return { boxGeom, cylinderGeom, planeGeom, crystalGeom, material, accentMaterial };
+  }, [eraState.isSolid, eraState.isWalkable]);
+
+  useEffect(() => {
+    return () => {
+      resources.boxGeom.dispose();
+      resources.cylinderGeom.dispose();
+      resources.planeGeom.dispose();
+      resources.crystalGeom.dispose();
+      resources.material.dispose();
+      resources.accentMaterial.dispose();
+    };
+  }, [resources]);
+
+  let view: ReactNode;
+  switch (obj.type) {
+    case 'MECHANISM':
+      view = (
+        <>
+          <mesh
+            geometry={resources.cylinderGeom}
+            material={resources.material}
+            position={[0, 0.35, 0]}
+            castShadow
+          />
+          <mesh
+            geometry={resources.boxGeom}
+            material={resources.accentMaterial}
+            position={[0, 0.78, 0]}
+            scale={[0.22, 0.7, 0.22]}
+            castShadow
+          />
+        </>
+      );
+      break;
+    case 'PLATFORM':
+      view = (
+        <>
+          <mesh
+            geometry={resources.boxGeom}
+            material={resources.material}
+            position={[0, 0.12, 0]}
+            scale={[3.2, 0.24, 2.4]}
+            receiveShadow
+          />
+          {eraState.isWalkable && (
+            <mesh
+              geometry={resources.boxGeom}
+              material={resources.accentMaterial}
+              position={[0, 0.28, 0]}
+              scale={[3, 0.08, 2.2]}
+              receiveShadow
+            />
+          )}
+        </>
+      );
+      break;
+    case 'ENDING_PEDESTAL':
+      view = (
+        <>
+          <mesh
+            geometry={resources.cylinderGeom}
+            material={resources.material}
+            position={[0, 0.3, 0]}
+            scale={[1.3, 2, 1.3]}
+            castShadow
+            receiveShadow
+          />
+          <mesh
+            geometry={resources.crystalGeom}
+            material={resources.accentMaterial}
+            position={[0, 1.2, 0]}
+            castShadow
+          />
+        </>
+      );
+      break;
+    case 'ENERGY_WELL':
+      view = (
+        <>
+          <mesh
+            geometry={resources.cylinderGeom}
+            material={resources.material}
+            position={[0, 0.18, 0]}
+            receiveShadow
+          />
+          <mesh
+            geometry={resources.crystalGeom}
+            material={resources.accentMaterial}
+            position={[0, 0.85, 0]}
+          />
+        </>
+      );
+      break;
+    case 'RIVER':
+      view = (
+        <>
+          <mesh
+            geometry={resources.planeGeom}
+            material={resources.material}
+            position={[0, -0.18, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            scale={[4, 8, 1]}
+          />
+          {eraState.isWalkable && (
+            <mesh
+              geometry={resources.boxGeom}
+              material={resources.accentMaterial}
+              position={[0, 0.05, 0]}
+              scale={[4, 0.18, 2.8]}
+              receiveShadow
+            />
+          )}
+        </>
+      );
+      break;
+    case 'LANDMARK':
+    default:
+      view = (
+        <mesh
+          geometry={resources.boxGeom}
+          material={resources.material}
+          position={[0, 0.9, 0]}
+          scale={[0.85, 1.8, 0.85]}
+          castShadow
+          receiveShadow
+        />
+      );
+  }
+
+  return (
+    <InteractiveWrapper
+      id={obj.id}
+      position={obj.position}
+      flags={flags}
+      ringRadius={obj.type === 'RIVER' || obj.type === 'PLATFORM' ? 1.8 : 1.1}
+    >
+      {view}
+    </InteractiveWrapper>
+  );
+}

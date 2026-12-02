@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LEVEL1_LAYOUT_CONFIG } from '../config/level1Layout';
+import { MVP_LEVEL_ID } from '../../shared';
 import { createDevMockBridge } from '../dev/devMockBridge';
+import { getLevelVisualDef } from '../levels';
 import {
   buildColliders,
   findSafePosition,
@@ -10,6 +11,8 @@ import {
 } from '../systems/collision';
 
 describe('collision system (pure TypeScript)', () => {
+  const level1 = getLevelVisualDef(MVP_LEVEL_ID);
+
   it('slides smoothly along an AABB collider and clamps to world bounds', () => {
     const wall: Collider2D = {
       id: 'wall',
@@ -68,15 +71,15 @@ describe('collision system (pure TypeScript)', () => {
   it('blocks crossing the river when bridge is not walkable, and allows crossing when walkable', () => {
     const bridge = createDevMockBridge({ initialEra: 'PAST' });
     const state = bridge.getState()!;
-    const brokenColliders = buildColliders(state, LEVEL1_LAYOUT_CONFIG);
+    const brokenColliders = buildColliders(state, level1);
 
     // Attempt to step from West Bank (-2.5) across river (x = 0) at bridge Z = 0
     const blockedPos = resolveMovement(
       { x: -2.5, y: 0, z: 0 },
       { x: 1.5, z: 0 },
-      LEVEL1_LAYOUT_CONFIG.playerRadius,
+      level1.playerRadius,
       brokenColliders,
-      LEVEL1_LAYOUT_CONFIG.worldBounds,
+      level1.bounds,
     );
     expect(blockedPos.x).toBeLessThanOrEqual(-2.0);
 
@@ -110,16 +113,16 @@ describe('collision system (pure TypeScript)', () => {
 
     const walkableColliders = buildColliders(
       futureWalkableState,
-      LEVEL1_LAYOUT_CONFIG,
+      level1,
     );
 
     // Crossing through bridge center (z = 0) succeeds
     const crossedPos = resolveMovement(
       { x: -2.2, y: 0, z: 0 },
       { x: 2.5, z: 0 },
-      LEVEL1_LAYOUT_CONFIG.playerRadius,
+      level1.playerRadius,
       walkableColliders,
-      LEVEL1_LAYOUT_CONFIG.worldBounds,
+      level1.bounds,
     );
     expect(crossedPos.x).toBeGreaterThan(0);
 
@@ -127,9 +130,9 @@ describe('collision system (pure TypeScript)', () => {
     const offBridgePos = resolveMovement(
       { x: -2.5, y: 0, z: 6 },
       { x: 1.5, z: 0 },
-      LEVEL1_LAYOUT_CONFIG.playerRadius,
+      level1.playerRadius,
       walkableColliders,
-      LEVEL1_LAYOUT_CONFIG.worldBounds,
+      level1.bounds,
     );
     expect(offBridgePos.x).toBeLessThanOrEqual(-2.0);
   });
@@ -143,7 +146,7 @@ describe('collision system (pure TypeScript)', () => {
       minZ: -14,
       maxZ: 14,
     };
-    const bounds = LEVEL1_LAYOUT_CONFIG.worldBounds;
+    const bounds = level1.bounds;
     const safe = findSafePosition(
       { x: -1.0, y: 0, z: 0 },
       [riverWall],

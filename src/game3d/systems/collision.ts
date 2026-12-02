@@ -4,11 +4,10 @@
  */
 
 import type {
-  BrokenBridgeObjectId,
   GameSessionState,
   WorldPosition,
 } from '../../shared';
-import type { Level1LayoutConfig, Rect2D } from '../config/level1Layout';
+import type { LevelTerrainFeature, LevelVisualDef } from '../levels';
 
 export interface CircleCollider {
   id: string;
@@ -29,7 +28,12 @@ export interface AabbCollider {
 
 export type Collider2D = CircleCollider | AabbCollider;
 
-export type WorldBounds2D = Rect2D;
+export interface WorldBounds2D {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
 
 const DEFAULT_BOUNDS: WorldBounds2D = {
   minX: -20,
@@ -171,29 +175,31 @@ export function resolveMovement(
 }
 
 /**
- * Builds active-era 2D colliders from GameSessionState and 3D layout dimensions.
+ * Builds active-era 2D colliders from GameSessionState and the selected level definition.
  * - Solid visible objects become colliders.
- * - River band is blocked unless the bridge object's active-era state has isWalkable === true,
- *   in which case the bridge rectangle remains open for crossing.
+ * - Water, gaps, and platforms block movement unless their linked era state is walkable.
  */
 export function buildColliders(
   state: GameSessionState,
-  layoutConfig: Level1LayoutConfig,
+  visualDef: LevelVisualDef,
 ): Collider2D[] {
   const colliders: Collider2D[] = [];
   const activeEra = state.timeline.activeEra;
 
   for (const obj of Object.values(state.level.objects)) {
     const eraState = obj.statesByEra[activeEra];
-    if (!eraState.isVisible || !eraState.isSolid) {
+    if (
+      !eraState.isVisible ||
+      !eraState.isSolid ||
+      eraState.isWalkable ||
+      obj.type === 'RIVER'
+    ) {
       continue;
     }
 
-    const knownId = obj.id as BrokenBridgeObjectId;
-    const dim =
-      knownId in layoutConfig.objects ? layoutConfig.objects[knownId] : undefined;
+    const visualObject = visualDef.objects.find((item) => item.id === obj.id);
 
-    if (!dim) {
+    if (!visualObject) {
       colliders.push({
         id: obj.id,
         kind: 'circle',
@@ -204,17 +210,17 @@ export function buildColliders(
       continue;
     }
 
-    if (dim.shape === 'circle') {
+    if (visualObject.collider.kind === 'circle') {
       colliders.push({
         id: obj.id,
         kind: 'circle',
         x: obj.position.x,
         z: obj.position.z,
-        radius: dim.radius,
+        radius: visualObject.collider.radius,
       });
     } else {
-      const halfW = dim.width * 0.5;
-      const halfD = dim.depth * 0.5;
+      const halfW = visualObject.collider.width * 0.5;
+      const halfD = visualObject.collider.depth * 0.5;
       colliders.push({
         id: obj.id,
         kind: 'aabb',
@@ -226,54 +232,78 @@ export function buildColliders(
     }
   }
 
-  // River band blocking / bridge opening
-  const { riverCenterX, riverWidth } = state.level.layout;
-  if (riverWidth > 0) {
-    const riverMinX = riverCenterX - riverWidth * 0.5;
-    const riverMaxX = riverCenterX + riverWidth * 0.5;
-    const bridgeObj =
-      state.level.objects['river-bridge'] ??
-      Object.values(state.level.objects).find((obj) => obj.type === 'BRIDGE');
-    const isBridgeWalkable = bridgeObj
-      ? bridgeObj.statesByEra[activeEra].isWalkable
-      : false;
-
-    const { worldBounds, bridgeRect } = layoutConfig;
-    if (!isBridgeWalkable) {
-      colliders.push({
-        id: 'river-band-blocked',
-        kind: 'aabb',
-        minX: riverMinX,
-        maxX: riverMaxX,
-        minZ: worldBounds.minZ,
-        maxZ: worldBounds.maxZ,
-      });
-    } else {
-      // Block river north and south of the walkable bridge rectangle
-      if (bridgeRect.minZ > worldBounds.minZ) {
-        colliders.push({
-          id: 'river-band-north',
-          kind: 'aabb',
-          minX: riverMinX,
-          maxX: riverMaxX,
-          minZ: worldBounds.minZ,
-          maxZ: bridgeRect.minZ,
-        });
-      }
-      if (bridgeRect.maxZ < worldBounds.maxZ) {
-        colliders.push({
-          id: 'river-band-south',
-          kind: 'aabb',
-          minX: riverMinX,
-          maxX: riverMaxX,
-          minZ: bridgeRect.maxZ,
-          maxZ: worldBounds.maxZ,
-        });
-      }
-    }
+  for (const feature of visualDef.terrainFeatures ?? []) {
+    addTerrainFeatureColliders(colliders, feature, state, visualDef.bounds);
   }
 
   return colliders;
+}
+
+function addTerrainFeatureColliders(
+  colliders: Collider2D[],
+  feature: LevelTerrainFeature,
+  state: GameSessionState,
+  worldBounds: WorldBounds2D,
+): void {
+  const isWalkable = feature.stateObjectId
+    ? state.level.objects[feature.stateObjectId]?.statesByEra[
+        state.timeline.activeEra
+      ].isWalkable ?? false
+    : false;
+  const addRect = (
+    id: string,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+  ) => {
+    const clippedMinX = Math.max(minX, worldBounds.minX);
+    const clippedMaxX = Math.min(maxX, worldBounds.maxX);
+    const clippedMinZ = Math.max(minZ, worldBounds.minZ);
+    const clippedMaxZ = Math.min(maxZ, worldBounds.maxZ);
+    if (clippedMinX < clippedMaxX && clippedMinZ < clippedMaxZ) {
+      colliders.push({
+        id,
+        kind: 'aabb',
+        minX: clippedMinX,
+        maxX: clippedMaxX,
+        minZ: clippedMinZ,
+        maxZ: clippedMaxZ,
+      });
+    }
+  };
+
+  if (!isWalkable) {
+    addRect(
+      `${feature.id}-blocked`,
+      feature.bounds.minX,
+      feature.bounds.maxX,
+      feature.bounds.minZ,
+      feature.bounds.maxZ,
+    );
+    return;
+  }
+
+  if (feature.kind === 'water-band' && feature.walkableBounds) {
+    addRect(
+      `${feature.id}-north-bank`,
+      feature.bounds.minX,
+      feature.bounds.maxX,
+      feature.bounds.minZ,
+      Math.min(feature.bounds.maxZ, feature.walkableBounds.minZ),
+    );
+    addRect(
+      `${feature.id}-south-bank`,
+      feature.bounds.minX,
+      feature.bounds.maxX,
+      Math.max(feature.bounds.minZ, feature.walkableBounds.maxZ),
+      feature.bounds.maxZ,
+    );
+  } else if (feature.kind !== 'water-band') {
+    // A walkable gap/platform is open; surrounding movement remains bounded by the level.
+    return;
+  }
+
 }
 
 export function isPositionBlocked(
