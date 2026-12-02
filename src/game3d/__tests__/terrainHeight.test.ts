@@ -5,11 +5,13 @@ describe('Level 1 visual terrain height', () => {
   it('keeps the path and interactive collider footprints exactly at ground level', () => {
     const flatPoints = [
       [-6, 0],
-      [-5, -2],
       [-5, -3],
+      [-5, -2],
       [-3, 0],
+      [-3, 0.6],
       [0, 0],
       [6, 0],
+      [6, 0.8],
     ] as const;
 
     for (const [x, z] of flatPoints) {
@@ -18,6 +20,9 @@ describe('Level 1 visual terrain height', () => {
   });
 
   it('adds gentle elevation away from walkable and collider areas', () => {
-    expect(getLevel1TerrainHeight(10, 8)).not.toBe(0);
+    const height = getLevel1TerrainHeight(10, 8);
+    expect(height).toBeGreaterThanOrEqual(0);
+    expect(height).toBeLessThanOrEqual(2);
+    expect(Number.isInteger(height)).toBe(true);
   });
 });

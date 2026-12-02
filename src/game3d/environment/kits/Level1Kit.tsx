@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { LEVEL1_LAYOUT_CONFIG } from '../../config/level1Layout';
 import { getQualitySettings } from '../../config/quality';
 import { useProceduralMaterial } from '../../materials/proceduralTextures';
+import { VoxelTerrain } from './VoxelTerrain';
 import { getLevel1TerrainHeight } from './terrainHeight';
 import type { WorldKitProps } from './types';
 
@@ -52,7 +53,11 @@ function applyInstances(
   }
   const dummy = new THREE.Object3D();
   items.forEach((item, idx) => {
-    dummy.position.set(item.position[0], item.position[1] + yOffset, item.position[2]);
+    dummy.position.set(
+      item.position[0],
+      item.position[1] + yOffset + getLevel1TerrainHeight(item.position[0], item.position[2]),
+      item.position[2],
+    );
     dummy.rotation.set(0, item.rotationY, 0);
     dummy.scale.setScalar(item.scale);
     dummy.updateMatrix();
@@ -61,20 +66,36 @@ function applyInstances(
   mesh.instanceMatrix.needsUpdate = true;
 }
 
-function createBankGeometry(width: number, depth: number, centerX: number): THREE.BoxGeometry {
-  const geometry = new THREE.BoxGeometry(width, 0.5, depth, 24, 1, 24);
-  const positions = geometry.getAttribute('position');
-  for (let index = 0; index < positions.count; index += 1) {
-    if (positions.getY(index) > 0.249) {
-      positions.setY(
-        index,
-        positions.getY(index) + getLevel1TerrainHeight(centerX + positions.getX(index), positions.getZ(index)),
+function applyCanopyInstances(
+  mesh: THREE.InstancedMesh | null,
+  items: readonly InstanceSpec[],
+): void {
+  if (!mesh) return;
+  const transform = new THREE.Object3D();
+  let index = 0;
+  for (const item of items) {
+    const clusters: ReadonlyArray<readonly [number, number, number, number]> = [
+      [0, 0, 0, 1],
+      [-0.62, -0.5, 0.18, 0.62],
+      [0.58, -0.43, -0.24, 0.68],
+    ];
+    for (const [x, y, z, scale] of clusters) {
+      transform.position.set(
+        item.position[0] + x * item.scale,
+        item.position[1] +
+          getLevel1TerrainHeight(item.position[0], item.position[2]) +
+          2.05 +
+          y * item.scale,
+        item.position[2] + z * item.scale,
       );
+      transform.rotation.set(0, item.rotationY, 0);
+      transform.scale.setScalar(item.scale * scale);
+      transform.updateMatrix();
+      mesh.setMatrixAt(index, transform.matrix);
+      index += 1;
     }
   }
-  positions.needsUpdate = true;
-  geometry.computeVertexNormals();
-  return geometry;
+  mesh.instanceMatrix.needsUpdate = true;
 }
 
 /**
@@ -99,47 +120,35 @@ export function Level1Kit({
     textureSize,
     0.96,
   );
-  const bankMaterial = useProceduralMaterial(
-    'grass',
-    visualConfig.bankColor,
-    textureSize,
-    0.92,
-  );
   const waterMaterial = useProceduralMaterial(
-    'sand',
+    'water',
     visualConfig.waterColor,
     textureSize,
     0.28,
     0.16,
   );
-  const trunkMaterial = useProceduralMaterial('bark', '#5A402E', textureSize, 0.92);
+  const trunkMaterial = useProceduralMaterial('bark', '#B47D43', textureSize, 1);
   const canopyMaterial = useProceduralMaterial(
     'grass',
     visualConfig.propPrimaryColor,
     textureSize,
     0.86,
   );
-  const rockMaterial = useProceduralMaterial('stone', '#3A435C', textureSize, 0.95);
+  const rockMaterial = useProceduralMaterial('stone', '#A4B0B5', textureSize, 1);
 
-  const { worldBounds, westBankBounds, eastBankBounds } = LEVEL1_LAYOUT_CONFIG;
+  const { worldBounds } = LEVEL1_LAYOUT_CONFIG;
   const riverWidth = level.layout.riverWidth;
   const riverCenterX = level.layout.riverCenterX;
   const totalDepth = worldBounds.maxZ - worldBounds.minZ;
   const totalWidth = worldBounds.maxX - worldBounds.minX;
-  const westWidth = westBankBounds.maxX - westBankBounds.minX;
-  const westCenterX = (westBankBounds.minX + westBankBounds.maxX) * 0.5;
-  const eastWidth = eastBankBounds.maxX - eastBankBounds.minX;
-  const eastCenterX = (eastBankBounds.minX + eastBankBounds.maxX) * 0.5;
 
   // Shared geometries & materials (disposed on unmount)
   const resources = useMemo(() => {
-    const trunkGeom = new THREE.CylinderGeometry(0.18, 0.28, 1.4, 6);
-    const canopyGeom = new THREE.ConeGeometry(1.15, 2.1, 6);
-    const rockGeom = new THREE.DodecahedronGeometry(0.55, 0);
-    const crystalGeom = new THREE.OctahedronGeometry(0.45, 0);
+    const trunkGeom = new THREE.BoxGeometry(0.56, 1.4, 0.56);
+    const canopyGeom = new THREE.BoxGeometry(1.15, 1.15, 1.15);
+    const rockGeom = new THREE.BoxGeometry(1, 1, 1);
+    const crystalGeom = new THREE.BoxGeometry(0.55, 0.75, 0.55);
     const waterRippleGeom = new THREE.PlaneGeometry(riverWidth * 0.85, totalDepth, 1, 8);
-    const westBankGeom = createBankGeometry(westWidth, totalDepth, westCenterX);
-    const eastBankGeom = createBankGeometry(eastWidth, totalDepth, eastCenterX);
 
     const crystalMat = new THREE.MeshStandardMaterial({
       color: visualConfig.propSecondaryColor,
@@ -181,8 +190,6 @@ export function Level1Kit({
         rockGeom,
         crystalGeom,
         waterRippleGeom,
-        westBankGeom,
-        eastBankGeom,
       ],
       materials: [crystalMat, waterRippleMat],
       trunkGeom,
@@ -190,8 +197,6 @@ export function Level1Kit({
       rockGeom,
       crystalGeom,
       waterRippleGeom,
-      westBankGeom,
-      eastBankGeom,
       trunkMat: trunkMaterial,
       canopyMat: canopyMaterial,
       rockMat: rockMaterial,
@@ -200,8 +205,6 @@ export function Level1Kit({
     };
   }, [
     canopyMaterial,
-    eastCenterX,
-    eastWidth,
     riverWidth,
     rockMaterial,
     totalDepth,
@@ -209,9 +212,13 @@ export function Level1Kit({
     visualConfig.accentGlowColor,
     visualConfig.propSecondaryColor,
     visualConfig.propPrimaryColor,
-    westCenterX,
-    westWidth,
   ]);
+
+  useEffect(() => {
+    waterMaterial.transparent = true;
+    waterMaterial.opacity = 0.82;
+    waterMaterial.depthWrite = false;
+  }, [waterMaterial]);
 
   useEffect(() => {
     resources.canopyMat.color.set(visualConfig.propPrimaryColor);
@@ -222,7 +229,7 @@ export function Level1Kit({
 
   useEffect(() => {
     applyInstances(trunkMeshRef.current, SCENERY_TREE_INSTANCES, 0.7);
-    applyInstances(canopyMeshRef.current, SCENERY_TREE_INSTANCES, 2.05);
+    applyCanopyInstances(canopyMeshRef.current, SCENERY_TREE_INSTANCES);
     applyInstances(rockMeshRef.current, ROCK_INSTANCES, 0);
     applyInstances(crystalMeshRef.current, CRYSTAL_INSTANCES, 0.55);
   }, [era]);
@@ -256,23 +263,15 @@ export function Level1Kit({
         <primitive object={terrainMaterial} attach="material" />
       </mesh>
 
-      {/* West Bank terrain slab */}
-      <mesh
-        geometry={resources.westBankGeom}
-        position={[westCenterX, -0.25, 0]}
-        receiveShadow
-      >
-        <primitive object={bankMaterial} attach="material" />
-      </mesh>
-
-      {/* East Bank terrain slab */}
-      <mesh
-        geometry={resources.eastBankGeom}
-        position={[eastCenterX, -0.25, 0]}
-        receiveShadow
-      >
-        <primitive object={bankMaterial} attach="material" />
-      </mesh>
+      <VoxelTerrain
+        bounds={worldBounds}
+        level={level}
+        visualConfig={visualConfig}
+        quality={quality}
+        riverCenterX={riverCenterX}
+        riverWidth={riverWidth}
+        levelOne
+      />
 
       {/* Animated River Channel */}
       <mesh
@@ -326,7 +325,11 @@ export function Level1Kit({
       />
       <instancedMesh
         ref={canopyMeshRef}
-        args={[resources.canopyGeom, resources.canopyMat, SCENERY_TREE_INSTANCES.length]}
+        args={[
+          resources.canopyGeom,
+          resources.canopyMat,
+          SCENERY_TREE_INSTANCES.length * 3,
+        ]}
         castShadow
         receiveShadow
       />

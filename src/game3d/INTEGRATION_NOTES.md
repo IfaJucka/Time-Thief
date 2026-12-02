@@ -124,5 +124,6 @@ Level 1 is canonical. The object coordinates below are **PROPOSED** because no c
 
 ## 7. Visual Upgrade
 
-- Quality tiers are `low`, `medium` (default), and `high`; in dev mock mode, press `V` to cycle them. Tiers adjust procedural texture size, shadow-map resolution, grass density, ambient particle count, and optional extras.
+- Voxel visuals use generated 16x16 nearest-filtered pixel textures, block terrain and props, and flat materials. Quality tiers are `low`, `medium` (default), and `high`; in dev mock mode, press `V` to cycle them. Tiers adjust shadow-map resolution, grass/particle counts, and optional extras.
+- Brightness is tuned in `config/worldConfigs.ts`: era exposure is about `1.4-1.45`, ambient/hemisphere lighting has a bright floor, and fog starts beyond the playable area. Adjust `exposure`, era lights, and sky/fog colors there.
 - To add local character or prop models, place `.glb` files under `public/assets/models/` and reference them with an app-relative path such as `/assets/models/arin.glb`. Keep procedural visuals as the fallback; no remote model or texture URLs are used.

@@ -10,7 +10,6 @@ import {
 } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { DARK_CHRONO_COLORS } from '../../shared';
 import {
   Game3DBridgeProvider,
   useGame3DBridge,
@@ -61,8 +60,8 @@ class SceneErrorBoundary extends Component<
     if (this.state.hasError) {
       return (
         <>
-          <color attach="background" args={[DARK_CHRONO_COLORS.MAIN_BACKGROUND]} />
-          <ambientLight intensity={0.35} color={DARK_CHRONO_COLORS.MOON_SILVER} />
+          <color attach="background" args={['#76BDF2']} />
+          <ambientLight intensity={1.4} color="#FFF6E7" />
         </>
       );
     }
@@ -248,8 +247,8 @@ function GameSceneContent({
   if (isUnavailable) {
     return (
       <>
-        <color attach="background" args={[DARK_CHRONO_COLORS.MAIN_BACKGROUND]} />
-        <ambientLight intensity={0.35} color={DARK_CHRONO_COLORS.MOON_SILVER} />
+        <color attach="background" args={['#76BDF2']} />
+        <ambientLight intensity={1.4} color="#FFF6E7" />
         {children}
       </>
     );
@@ -310,7 +309,7 @@ export function GameCanvas({ bridge, children }: GameCanvasProps) {
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1,
+        toneMappingExposure: 1.45,
         outputColorSpace: THREE.SRGBColorSpace,
       }}
       camera={{ fov: 50, near: 0.1, far: 150, position: [-14, 5.5, 9] }}

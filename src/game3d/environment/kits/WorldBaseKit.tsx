@@ -1,10 +1,36 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import * as THREE from 'three';
-import { getQualitySettings } from '../../config/quality';
 import { useProceduralMaterial } from '../../materials/proceduralTextures';
 import { PropScatter, type PropScatterStyle } from './PropScatter';
 import { TerrainFeatureRenderer } from './TerrainFeatureRenderer';
+import { VoxelTerrain } from './VoxelTerrain';
 import type { WorldKitProps } from './types';
+
+function SunkenWater({
+  bounds,
+  color,
+}: {
+  bounds: WorldKitProps['visualDef']['bounds'];
+  color: string;
+}) {
+  const material = useProceduralMaterial('water', color, 16, 1);
+  useEffect(() => {
+    material.transparent = true;
+    material.opacity = 0.38;
+    material.depthWrite = false;
+    material.side = THREE.DoubleSide;
+  }, [material]);
+
+  return (
+    <mesh
+      position={[(bounds.minX + bounds.maxX) / 2, 0.025, (bounds.minZ + bounds.maxZ) / 2]}
+      rotation={[-Math.PI / 2, 0, 0]}
+    >
+      <planeGeometry args={[bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ]} />
+      <primitive object={material} attach="material" />
+    </mesh>
+  );
+}
 
 export function WorldBaseKit({
   era,
@@ -14,46 +40,17 @@ export function WorldBaseKit({
   style,
   quality,
 }: WorldKitProps & { style: PropScatterStyle }) {
-  const groundMaterial = useProceduralMaterial(
-    style === 'coral' ? 'sand' : style === 'city' || style === 'future' ? 'stone' : 'grass',
-    visualConfig.groundColor,
-    getQualitySettings(quality).textureSize,
-    style === 'future' ? 0.62 : 0.94,
-    style === 'future' ? 0.25 : 0,
-  );
-  const resources = useMemo(() => {
-    const geometry = new THREE.PlaneGeometry(
-      visualDef.bounds.maxX - visualDef.bounds.minX,
-      visualDef.bounds.maxZ - visualDef.bounds.minZ,
-      48,
-      48,
-    );
-    return { geometry };
-  }, [
-    visualDef.bounds.maxX,
-    visualDef.bounds.maxZ,
-    visualDef.bounds.minX,
-    visualDef.bounds.minZ,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      resources.geometry.dispose();
-    };
-  }, [resources]);
-
-  const centerX = (visualDef.bounds.minX + visualDef.bounds.maxX) * 0.5;
-  const centerZ = (visualDef.bounds.minZ + visualDef.bounds.maxZ) * 0.5;
-
   return (
     <group name={`${style}-world-${visualDef.levelNumber}`}>
-      <mesh
-        geometry={resources.geometry}
-        material={groundMaterial}
-        position={[centerX, -0.04, centerZ]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        receiveShadow
+      <VoxelTerrain
+        bounds={visualDef.bounds}
+        level={level}
+        visualConfig={visualConfig}
+        quality={quality}
       />
+      {level.worldId === 'world-3' && (
+        <SunkenWater bounds={visualDef.bounds} color={visualConfig.waterColor} />
+      )}
       <TerrainFeatureRenderer
         visualDef={visualDef}
         level={level}

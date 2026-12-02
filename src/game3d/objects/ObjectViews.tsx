@@ -42,7 +42,7 @@ function getTreeTargets(
         trunkScale: 0.001,
         canopyScale: 0.001,
         sproutScale: 0.001,
-        canopyColor: '#3E8E63',
+        canopyColor: '#78B956',
       };
     case 'INFUSED_SPROUT':
       return {
@@ -56,14 +56,14 @@ function getTreeTargets(
         trunkScale: 0.55,
         canopyScale: 0.55,
         sproutScale: 0.001,
-        canopyColor: '#3E8E63',
+        canopyColor: '#78B956',
       };
     case 'DEPLETED_TREE':
       return {
         trunkScale: 0.9,
         canopyScale: 0.001,
         sproutScale: 0.001,
-        canopyColor: '#35394D',
+        canopyColor: '#A5A9B2',
       };
     case 'GIANT_TREE_ROOT_BRIDGE':
       return {
@@ -268,9 +268,9 @@ export function TreeView({
   );
 
   const resources = useMemo(() => {
-    const trunkGeom = new THREE.CylinderGeometry(0.38, 0.58, 2.7, 7);
-    const canopyLowerGeom = new THREE.ConeGeometry(1.85, 2.5, 7);
-    const canopyUpperGeom = new THREE.ConeGeometry(1.25, 1.9, 7);
+    const trunkGeom = new THREE.BoxGeometry(0.9, 2.7, 0.9);
+    const canopyLowerGeom = new THREE.BoxGeometry(2.2, 1.6, 2.2);
+    const canopyUpperGeom = new THREE.BoxGeometry(1.5, 1.4, 1.5);
     const essenceGeom = new THREE.OctahedronGeometry(0.32, 0);
 
     const essenceMat = new THREE.MeshStandardMaterial({
@@ -395,15 +395,15 @@ export function SeedPlotView({
   const colorTargetRef = useRef(new THREE.Color());
 
   const resources = useMemo(() => {
-    const moundGeom = new THREE.CylinderGeometry(0.75, 0.9, 0.16, 8);
-    const seedGeom = new THREE.DodecahedronGeometry(0.18, 0);
-    const sproutGeom = new THREE.ConeGeometry(0.28, 0.8, 5);
-    const trunkGeom = new THREE.CylinderGeometry(0.32, 0.52, 2.4, 7);
-    const canopyGeom = new THREE.ConeGeometry(1.55, 2.3, 7);
+    const moundGeom = new THREE.BoxGeometry(1.5, 0.16, 1.5);
+    const seedGeom = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+    const sproutGeom = new THREE.BoxGeometry(0.35, 0.8, 0.35);
+    const trunkGeom = new THREE.BoxGeometry(0.65, 2.4, 0.65);
+    const canopyGeom = new THREE.BoxGeometry(1.8, 1.5, 1.8);
 
     const moundMat = new THREE.MeshStandardMaterial({
-      color: '#3A2F2B',
-      roughness: 0.95,
+      color: '#A77C50',
+      roughness: 1,
       flatShading: true,
     });
     const seedMat = new THREE.MeshStandardMaterial({
@@ -418,13 +418,13 @@ export function SeedPlotView({
       flatShading: true,
     });
     const trunkMat = new THREE.MeshStandardMaterial({
-      color: '#5D4463',
-      roughness: 0.88,
+      color: '#A17BE0',
+      roughness: 1,
       flatShading: true,
     });
     const canopyMat = new THREE.MeshStandardMaterial({
-      color: '#3E8E63',
-      roughness: 0.82,
+      color: '#78B956',
+      roughness: 1,
       flatShading: true,
     });
 
@@ -560,13 +560,13 @@ export function BridgeView({
     eraState.isWalkable || eraState.bridgeState === 'TRAVERSABLE_ROOTS';
   const rootDeckMaterial = useProceduralMaterial(
     'wood',
-    '#58476E',
+    '#C4A5E8',
     getQualitySettings(quality).textureSize,
     0.85,
   );
   const rootRailMaterial = useProceduralMaterial(
     'bark',
-    '#756199',
+    '#E0C89E',
     getQualitySettings(quality).textureSize,
     0.82,
   );
@@ -578,17 +578,19 @@ export function BridgeView({
   );
 
   const resources = useMemo(() => {
-    const rootDeckGeom = new THREE.BoxGeometry(5.4, 0.24, 2.8);
-    const rootRailGeom = new THREE.BoxGeometry(5.2, 0.16, 0.26);
+    const rootDeckGeom = new THREE.BoxGeometry(0.77, 0.24, 2.8);
+    const rootRailGeom = new THREE.BoxGeometry(0.28, 0.32, 0.28);
+    const rootRailBarGeom = new THREE.BoxGeometry(5.2, 0.16, 0.26);
     const stubGeom = new THREE.BoxGeometry(1.6, 0.2, 2.6);
 
     rootDeckMaterial.emissive.set(DARK_CHRONO_COLORS.CHRONO_CYAN);
     rootDeckMaterial.emissiveIntensity = 0.22;
 
     return {
-      geometries: [rootDeckGeom, rootRailGeom, stubGeom],
+      geometries: [rootDeckGeom, rootRailGeom, rootRailBarGeom, stubGeom],
       rootDeckGeom,
       rootRailGeom,
+      rootRailBarGeom,
       stubGeom,
       rootDeckMat: rootDeckMaterial,
       rootRailMat: rootRailMaterial,
@@ -618,7 +620,7 @@ export function BridgeView({
     if (brokenGroupRef.current) {
       brokenGroupRef.current.visible = !isTraversable;
       const stubColor =
-        era === 'PAST' ? '#6D4B32' : era === 'PRESENT' ? '#505C73' : '#363B58';
+        era === 'PAST' ? '#C18A4D' : era === 'PRESENT' ? '#9FB9C5' : '#A8A4C8';
       resources.stubMat.color.set(stubColor);
     }
   });
@@ -631,25 +633,34 @@ export function BridgeView({
       ringRadius={1.85}
     >
       <group ref={rootSpanRef}>
-        <mesh
-          geometry={resources.rootDeckGeom}
-          material={resources.rootDeckMat}
-          position={[0, 0.08, 0]}
-          receiveShadow
-          castShadow
-        />
-        <mesh
-          geometry={resources.rootRailGeom}
-          material={resources.rootRailMat}
-          position={[0, 0.22, -1.15]}
-          castShadow
-        />
-        <mesh
-          geometry={resources.rootRailGeom}
-          material={resources.rootRailMat}
-          position={[0, 0.22, 1.15]}
-          castShadow
-        />
+        {Array.from({ length: 7 }, (_, index) => (
+          <mesh
+            key={`root-plank-${index}`}
+            geometry={resources.rootDeckGeom}
+            material={resources.rootDeckMat}
+            position={[-2.31 + index * 0.77, 0.08, 0]}
+            receiveShadow
+            castShadow
+          />
+        ))}
+        {[-1.15, 1.15].map((z) => (
+          <group key={`root-rail-${z}`} position={[0, 0.22, z]}>
+            <mesh
+              geometry={resources.rootRailBarGeom}
+              material={resources.rootRailMat}
+              castShadow
+            />
+            {[-2.3, 0, 2.3].map((x) => (
+              <mesh
+                key={`rail-log-${x}`}
+                geometry={resources.rootRailGeom}
+                material={resources.rootRailMat}
+                position={[x, 0, 0]}
+                castShadow
+              />
+            ))}
+          </group>
+        ))}
       </group>
 
       <group ref={brokenGroupRef}>
@@ -689,13 +700,13 @@ export function ChronoAnchorView({
   const isActive = eraState.anchorState === 'ACTIVE' || era === 'FUTURE';
 
   const resources = useMemo(() => {
-    const baseGeom = new THREE.CylinderGeometry(0.65, 0.88, 0.9, 6);
-    const collarGeom = new THREE.CylinderGeometry(0.42, 0.56, 0.25, 6);
-    const crystalGeom = new THREE.OctahedronGeometry(0.45, 0);
+    const baseGeom = new THREE.BoxGeometry(1.5, 0.9, 1.5);
+    const collarGeom = new THREE.BoxGeometry(0.9, 0.25, 0.9);
+    const crystalGeom = new THREE.BoxGeometry(0.72, 0.72, 0.72);
 
     const baseMat = new THREE.MeshStandardMaterial({
-      color: '#252E4A',
-      roughness: 0.82,
+      color: '#8BA8B8',
+      roughness: 1,
       flatShading: true,
     });
     const collarMat = new THREE.MeshStandardMaterial({
@@ -705,10 +716,10 @@ export function ChronoAnchorView({
       flatShading: true,
     });
     const crystalMat = new THREE.MeshStandardMaterial({
-      color: '#5D6680',
-      emissive: '#1D2336',
-      emissiveIntensity: 0.2,
-      roughness: 0.28,
+      color: '#C4DDE2',
+      emissive: '#476C77',
+      emissiveIntensity: 0.28,
+      roughness: 1,
       flatShading: true,
     });
 
@@ -742,10 +753,10 @@ export function ChronoAnchorView({
     }
 
     const targetColor = new THREE.Color(
-      isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#5D6680',
+      isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#C4DDE2',
     );
     const targetEmissive = new THREE.Color(
-      isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#1D2336',
+      isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#476C77',
     );
     resources.crystalMat.color.lerp(targetColor, smooth);
     resources.crystalMat.emissive.lerp(targetEmissive, smooth);
@@ -797,11 +808,11 @@ export function EnergyWellView({
   const orbRef = useRef<THREE.Mesh>(null);
 
   const resources = useMemo(() => {
-    const pedGeom = new THREE.CylinderGeometry(0.45, 0.6, 0.25, 8);
-    const orbGeom = new THREE.OctahedronGeometry(0.34, 1);
+    const pedGeom = new THREE.BoxGeometry(1.2, 0.25, 1.2);
+    const orbGeom = new THREE.BoxGeometry(0.55, 0.55, 0.55);
     const pedMat = new THREE.MeshStandardMaterial({
-      color: '#1E2A45',
-      roughness: 0.75,
+      color: '#8CAAB6',
+      roughness: 1,
       flatShading: true,
     });
     const orbMat = new THREE.MeshStandardMaterial({
@@ -867,8 +878,8 @@ export function LandmarkView({
   const resources = useMemo(() => {
     const geom = new THREE.BoxGeometry(0.85, 1.8, 0.85);
     const mat = new THREE.MeshStandardMaterial({
-      color: '#343D56',
-      roughness: 0.85,
+      color: '#93A7AC',
+      roughness: 1,
       flatShading: true,
     });
     return { geom, mat };
@@ -914,20 +925,20 @@ export function StateObjectView({
     const planeGeom = new THREE.PlaneGeometry(1, 1);
     const crystalGeom = new THREE.DodecahedronGeometry(0.42, 0);
     const material = new THREE.MeshStandardMaterial({
-      color: eraState.isWalkable ? '#42BFC2' : '#59647A',
+      color: eraState.isWalkable ? '#42BFC2' : '#A7BBC1',
       emissive: eraState.isWalkable ? '#1A626A' : '#000000',
       emissiveIntensity: eraState.isWalkable ? 0.4 : 0,
-      roughness: 0.76,
+      roughness: 1,
       transparent: !eraState.isSolid,
       opacity: eraState.isSolid ? 1 : 0.72,
       flatShading: true,
       side: THREE.DoubleSide,
     });
     const accentMaterial = new THREE.MeshStandardMaterial({
-      color: '#D6A84F',
+      color: '#F3CB62',
       emissive: eraState.isWalkable ? '#42BFC2' : '#000000',
       emissiveIntensity: eraState.isWalkable ? 0.35 : 0,
-      roughness: 0.48,
+      roughness: 1,
       flatShading: true,
     });
     return { boxGeom, cylinderGeom, planeGeom, crystalGeom, material, accentMaterial };

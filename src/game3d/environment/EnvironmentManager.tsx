@@ -15,7 +15,8 @@ const ERA_TRANSITION_DURATION_SEC = 0.6;
 interface TransitionSnapshot {
   background: THREE.Color;
   fogColor: THREE.Color;
-  fogDensity: number;
+  fogNear: number;
+  fogFar: number;
   skyZenithColor: THREE.Color;
   skyHorizonColor: THREE.Color;
   sunColor: THREE.Color;
@@ -44,7 +45,8 @@ function configToSnapshot(config: EraVisualConfig): TransitionSnapshot {
   return {
     background: new THREE.Color(config.backgroundColor),
     fogColor: new THREE.Color(config.fogColor),
-    fogDensity: config.fogDensity,
+    fogNear: config.fogNear,
+    fogFar: config.fogFar,
     skyZenithColor: new THREE.Color(config.skyZenithColor),
     skyHorizonColor: new THREE.Color(config.skyHorizonColor),
     sunColor: new THREE.Color(config.sunColor),
@@ -100,6 +102,39 @@ function updateLightformerColor(
   material.color.copy(from).lerp(to, progress);
 }
 
+function VoxelCloud({
+  position,
+  scale,
+}: {
+  position: [number, number, number];
+  scale: number;
+}) {
+  const cloudRef = useRef<THREE.Group>(null);
+
+  useFrame(({ clock }) => {
+    if (cloudRef.current) {
+      cloudRef.current.position.x = position[0] + ((clock.elapsedTime * 0.12) % 18);
+    }
+  });
+
+  return (
+    <group ref={cloudRef} position={position} scale={scale}>
+      <mesh position={[-1.2, 0, 0]}>
+        <boxGeometry args={[2, 0.45, 0.8]} />
+        <meshLambertMaterial color="#F6FCFF" />
+      </mesh>
+      <mesh position={[0, 0.16, 0]}>
+        <boxGeometry args={[2.2, 0.65, 1]} />
+        <meshLambertMaterial color="#FFFFFF" />
+      </mesh>
+      <mesh position={[1.15, 0, 0]}>
+        <boxGeometry args={[1.7, 0.42, 0.85]} />
+        <meshLambertMaterial color="#EAF7FF" />
+      </mesh>
+    </group>
+  );
+}
+
 function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
   const level = useGameSelector((s) => s?.level ?? null);
   const visualDef = getLevelVisualDef(level?.levelId);
@@ -114,7 +149,7 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
   );
 
   const bgColorRef = useRef<THREE.Color>(null);
-  const fogRef = useRef<THREE.FogExp2>(null);
+  const fogRef = useRef<THREE.Fog>(null);
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const dirRef = useRef<THREE.DirectionalLight>(null);
@@ -182,7 +217,8 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
     const currentFrom: TransitionSnapshot = {
       background: bgColorRef.current?.clone() ?? transitionRef.current.to.background.clone(),
       fogColor: fogRef.current?.color.clone() ?? transitionRef.current.to.fogColor.clone(),
-      fogDensity: fogRef.current?.density ?? transitionRef.current.to.fogDensity,
+      fogNear: fogRef.current?.near ?? transitionRef.current.to.fogNear,
+      fogFar: fogRef.current?.far ?? transitionRef.current.to.fogFar,
       skyZenithColor: skyUniforms.uZenith.value.clone(),
       skyHorizonColor: skyUniforms.uHorizon.value.clone(),
       sunColor: skyUniforms.uSunColor.value.clone(),
@@ -247,9 +283,14 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
     }
     if (fogRef.current) {
       fogRef.current.color.copy(tr.from.fogColor).lerp(tr.to.fogColor, t);
-      fogRef.current.density = THREE.MathUtils.lerp(
-        tr.from.fogDensity,
-        tr.to.fogDensity,
+      fogRef.current.near = THREE.MathUtils.lerp(
+        tr.from.fogNear,
+        tr.to.fogNear,
+        t,
+      );
+      fogRef.current.far = THREE.MathUtils.lerp(
+        tr.from.fogFar,
+        tr.to.fogFar,
         t,
       );
     }
@@ -352,10 +393,14 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
         attach="background"
         args={[initialSnapshot.background.getHex()]}
       />
-      <fogExp2
+      <fog
         ref={fogRef}
         attach="fog"
-        args={[initialSnapshot.fogColor.getHex(), initialSnapshot.fogDensity]}
+        args={[
+          initialSnapshot.fogColor.getHex(),
+          initialSnapshot.fogNear,
+          initialSnapshot.fogFar,
+        ]}
       />
       <mesh material={skyMaterial} renderOrder={-100}>
         <sphereGeometry args={[90, 32, 16]} />
@@ -365,7 +410,7 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
           ref={(mesh) => { lightformerRefs.current[0] = mesh; }}
           form="rect"
           color={targetConfig.sunColor}
-          intensity={1.6}
+          intensity={3.2}
           position={[0, 7, -8]}
           rotation={[0, 0, 0]}
           scale={[9, 4, 1]}
@@ -374,7 +419,7 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
           ref={(mesh) => { lightformerRefs.current[1] = mesh; }}
           form="rect"
           color={targetConfig.accentGlowColor}
-          intensity={0.9}
+          intensity={2.2}
           position={[-8, 2, 0]}
           rotation={[0, Math.PI / 2, 0]}
           scale={[5, 3, 1]}
@@ -383,13 +428,20 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
           ref={(mesh) => { lightformerRefs.current[2] = mesh; }}
           form="ring"
           color={targetConfig.skyHorizonColor}
-          intensity={0.6}
+          intensity={1.5}
           position={[6, 3, 4]}
           scale={[4, 4, 1]}
         />
       </Environment>
       {activeEra === 'FUTURE' && getQualitySettings(quality).enableExtras && (
-        <Stars radius={70} depth={35} count={350} factor={3} fade speed={0.12} />
+        <Stars radius={70} depth={35} count={72} factor={1.2} saturation={0.2} fade speed={0.08} />
+      )}
+      {getQualitySettings(quality).enableExtras && (
+        <>
+          <VoxelCloud position={[-16, 12, -12]} scale={1.1} />
+          <VoxelCloud position={[2, 14, -18]} scale={0.8} />
+          <VoxelCloud position={[12, 11, -7]} scale={0.7} />
+        </>
       )}
 
       <ambientLight

@@ -1,8 +1,8 @@
 export type QualityTier = 'low' | 'medium' | 'high';
 
 export interface QualitySettings {
-  textureSize: 256 | 512 | 1024;
-  shadowMapSize: 1024 | 2048 | 4096;
+  textureSize: 16;
+  shadowMapSize: 1024 | 2048;
   grassCount: number;
   actionParticleCount: number;
   ambientParticleCount: number;
@@ -13,7 +13,7 @@ export const DEFAULT_QUALITY_TIER: QualityTier = 'medium';
 
 export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
   low: {
-    textureSize: 256,
+    textureSize: 16,
     shadowMapSize: 1024,
     grassCount: 250,
     actionParticleCount: 96,
@@ -21,7 +21,7 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     enableExtras: false,
   },
   medium: {
-    textureSize: 512,
+    textureSize: 16,
     shadowMapSize: 2048,
     grassCount: 600,
     actionParticleCount: 180,
@@ -29,8 +29,8 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     enableExtras: true,
   },
   high: {
-    textureSize: 1024,
-    shadowMapSize: 4096,
+    textureSize: 16,
+    shadowMapSize: 2048,
     grassCount: 1200,
     actionParticleCount: 240,
     ambientParticleCount: 100,

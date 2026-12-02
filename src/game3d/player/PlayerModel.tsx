@@ -40,7 +40,7 @@ export function PlayerModel({
         data[index] = 0;
         data[index + 1] = 0;
         data[index + 2] = 0;
-        data[index + 3] = Math.round(alpha * alpha * 150);
+        data[index + 3] = Math.round(alpha * alpha * 38);
       }
     }
     const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
@@ -56,14 +56,39 @@ export function PlayerModel({
     });
     return { texture, geometry, material };
   }, []);
+  const faceMaterial = useMemo(() => {
+    if (typeof document === 'undefined') {
+      throw new Error('Voxel character face requires a browser canvas.');
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 16;
+    canvas.height = 16;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Unable to create the voxel face canvas context.');
+    context.fillStyle = '#F0C38D';
+    context.fillRect(0, 0, 16, 16);
+    context.fillStyle = '#49382F';
+    context.fillRect(3, 5, 2, 3);
+    context.fillRect(11, 5, 2, 3);
+    context.fillRect(6, 11, 4, 1);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    texture.generateMipmaps = false;
+    const material = new THREE.MeshLambertMaterial({ map: texture });
+    return { texture, material };
+  }, []);
 
   useEffect(() => {
     return () => {
       contactShadow.texture.dispose();
       contactShadow.geometry.dispose();
       contactShadow.material.dispose();
+      faceMaterial.texture.dispose();
+      faceMaterial.material.dispose();
     };
-  }, [contactShadow]);
+  }, [contactShadow, faceMaterial]);
 
   useFrame(({ clock }, delta) => {
     const moving = isMovingRef ? isMovingRef.current : isMoving;
@@ -140,33 +165,33 @@ export function PlayerModel({
         {/* Left Leg */}
         <group ref={leftLegRef} position={[-0.15, 0.5, 0]}>
           <mesh position={[0, -0.25, 0]} castShadow receiveShadow>
-            <capsuleGeometry args={[0.095, 0.32, 3, 6]} />
-            <meshStandardMaterial color="#1D253B" roughness={0.85} flatShading />
+            <boxGeometry args={[0.18, 0.5, 0.22]} />
+            <meshStandardMaterial color="#405A76" roughness={1} flatShading />
           </mesh>
           <mesh position={[0, -0.47, 0.06]} castShadow>
             <boxGeometry args={[0.22, 0.14, 0.34]} />
-            <meshStandardMaterial color="#111827" roughness={0.74} />
+            <meshStandardMaterial color="#40536A" roughness={1} />
           </mesh>
         </group>
 
         {/* Right Leg */}
         <group ref={rightLegRef} position={[0.15, 0.5, 0]}>
           <mesh position={[0, -0.25, 0]} castShadow receiveShadow>
-            <capsuleGeometry args={[0.095, 0.32, 3, 6]} />
-            <meshStandardMaterial color="#1D253B" roughness={0.85} flatShading />
+            <boxGeometry args={[0.18, 0.5, 0.22]} />
+            <meshStandardMaterial color="#405A76" roughness={1} flatShading />
           </mesh>
           <mesh position={[0, -0.47, 0.06]} castShadow>
             <boxGeometry args={[0.22, 0.14, 0.34]} />
-            <meshStandardMaterial color="#111827" roughness={0.74} />
+            <meshStandardMaterial color="#40536A" roughness={1} />
           </mesh>
         </group>
 
         {/* Torso */}
         <mesh position={[0, 0.92, 0]} castShadow receiveShadow>
-          <capsuleGeometry args={[0.29, 0.43, 4, 8]} />
+          <boxGeometry args={[0.58, 0.84, 0.4]} />
           <meshStandardMaterial
-            color={DARK_CHRONO_COLORS.SECONDARY_BACKGROUND}
-            roughness={0.8}
+            color="#4F6A87"
+            roughness={1}
           />
         </mesh>
         <mesh position={[0, 0.79, 0]} castShadow>
@@ -181,11 +206,9 @@ export function PlayerModel({
         {/* Back Cloak */}
         <mesh ref={cloakRef} position={[0, 0.92, -0.24]} castShadow>
           <boxGeometry args={[0.48, 0.85, 0.1]} />
-          <meshPhysicalMaterial
-            color="#192138"
-            roughness={0.88}
-            sheen={0.35}
-            sheenColor="#364969"
+          <meshStandardMaterial
+            color="#607C98"
+            roughness={1}
             flatShading
           />
         </mesh>
@@ -194,7 +217,7 @@ export function PlayerModel({
         <group ref={leftArmRef} position={[-0.35, 1.22, 0]}>
           <mesh position={[0, -0.24, 0]} castShadow>
             <boxGeometry args={[0.14, 0.52, 0.16]} />
-            <meshStandardMaterial color="#232D4B" roughness={0.82} flatShading />
+            <meshStandardMaterial color="#58728E" roughness={1} flatShading />
           </mesh>
         </group>
 
@@ -202,13 +225,13 @@ export function PlayerModel({
         <group ref={rightArmRef} position={[0.35, 1.22, 0]}>
           <mesh position={[0, -0.24, 0]} castShadow>
             <boxGeometry args={[0.14, 0.52, 0.16]} />
-            <meshStandardMaterial color="#232D4B" roughness={0.82} flatShading />
+            <meshStandardMaterial color="#58728E" roughness={1} flatShading />
           </mesh>
         </group>
 
         {/* Antique Gold Shoulder Trim */}
         <mesh position={[0, 1.32, 0]} castShadow>
-          <cylinderGeometry args={[0.32, 0.28, 0.14, 6]} />
+          <boxGeometry args={[0.68, 0.14, 0.48]} />
           <meshStandardMaterial
             color={DARK_CHRONO_COLORS.ANTIQUE_GOLD}
             metalness={0.4}
@@ -219,14 +242,11 @@ export function PlayerModel({
 
         {/* Head */}
         <mesh position={[0, 1.66, 0]} castShadow>
-          <sphereGeometry args={[0.23, 10, 8]} />
-          <meshStandardMaterial
-            color={DARK_CHRONO_COLORS.MOON_SILVER}
-            roughness={0.75}
-          />
+          <boxGeometry args={[0.42, 0.42, 0.42]} />
+          <primitive object={faceMaterial.material} attach="material" />
         </mesh>
         <mesh position={[0, 1.81, -0.02]} castShadow>
-          <coneGeometry args={[0.29, 0.35, 7]} />
+          <boxGeometry args={[0.58, 0.18, 0.58]} />
           <meshStandardMaterial color="#202A42" roughness={0.86} flatShading />
         </mesh>
 
@@ -243,7 +263,7 @@ export function PlayerModel({
 
         {/* Chrono Core Emblem on Back (-Z) */}
         <mesh ref={emblemRef} position={[0, 1.0, -0.34]} castShadow>
-          <octahedronGeometry args={[0.14, 0]} />
+          <boxGeometry args={[0.24, 0.24, 0.18]} />
           <meshStandardMaterial
             color={DARK_CHRONO_COLORS.CHRONO_CYAN}
             emissive={DARK_CHRONO_COLORS.CHRONO_CYAN}

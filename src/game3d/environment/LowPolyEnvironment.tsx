@@ -18,12 +18,12 @@ function LowPolyTree({ position, scale = 1 }: TreeProps) {
       </mesh>
       <mesh position={[0, 2.0, 0]} castShadow receiveShadow>
         <coneGeometry args={[1.15, 1.9, 6]} />
-        <meshStandardMaterial color="#21424E" roughness={0.85} flatShading />
+        <meshStandardMaterial color="#5EAA50" roughness={0.85} flatShading />
       </mesh>
       <mesh position={[0, 2.95, 0]} castShadow receiveShadow>
         <coneGeometry args={[0.8, 1.4, 6]} />
         <meshStandardMaterial
-          color={DARK_CHRONO_COLORS.TIMELINE_ACCENTS.PRESENT}
+          color="#7BC361"
           roughness={0.85}
           flatShading
         />
@@ -48,7 +48,7 @@ function LowPolyRock({ position, scale = 1, rotationY = 0 }: RockProps) {
       receiveShadow
     >
       <dodecahedronGeometry args={[0.7, 0]} />
-      <meshStandardMaterial color="#343D56" roughness={0.95} flatShading />
+      <meshStandardMaterial color="#AAB8C0" roughness={0.95} flatShading />
     </mesh>
   );
 }
@@ -79,30 +79,32 @@ const ROCK_POSITIONS: ReadonlyArray<{
 export function LowPolyEnvironment() {
   return (
     <>
-      <color attach="background" args={[DARK_CHRONO_COLORS.MAIN_BACKGROUND]} />
-      <fog attach="fog" args={[DARK_CHRONO_COLORS.MAIN_BACKGROUND, 18, 52]} />
+      <color attach="background" args={['#76BDF2']} />
+      <fog attach="fog" args={['#D8F0FF', 72, 160]} />
 
-      <ambientLight intensity={0.45} color={DARK_CHRONO_COLORS.MOON_SILVER} />
+      <ambientLight intensity={1.35} color="#FFF6E7" />
       <hemisphereLight
         args={[
-          DARK_CHRONO_COLORS.MYSTIC_PURPLE,
-          DARK_CHRONO_COLORS.SECONDARY_BACKGROUND,
-          0.6,
+          '#B6E9FF',
+          '#91C779',
+          1.5,
         ]}
       />
       <directionalLight
         position={[10, 14, 8]}
-        intensity={1.35}
-        color={DARK_CHRONO_COLORS.ANTIQUE_GOLD}
+        intensity={3.2}
+        color="#FFF3D1"
         castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
         shadow-camera-near={1}
         shadow-camera-far={40}
-        shadow-camera-left={-15}
-        shadow-camera-right={15}
-        shadow-camera-top={15}
-        shadow-camera-bottom={-15}
+        shadow-camera-left={-14}
+        shadow-camera-right={14}
+        shadow-camera-top={14}
+        shadow-camera-bottom={-14}
+        shadow-bias={-0.00015}
+        shadow-normalBias={0.025}
       />
       <pointLight
         position={[-6, 4, -4]}
@@ -115,7 +117,7 @@ export function LowPolyEnvironment() {
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
         <circleGeometry args={[28, 24]} />
         <meshStandardMaterial
-          color={DARK_CHRONO_COLORS.SECONDARY_BACKGROUND}
+          color="#82BD63"
           roughness={0.95}
           flatShading
         />
@@ -124,7 +126,7 @@ export function LowPolyEnvironment() {
       {/* Subtle central stone dais */}
       <mesh position={[0, 0.04, 0]} receiveShadow>
         <cylinderGeometry args={[3.2, 3.5, 0.08, 8]} />
-        <meshStandardMaterial color="#212B45" roughness={0.9} flatShading />
+        <meshStandardMaterial color="#C4CFD4" roughness={0.9} flatShading />
       </mesh>
 
       {TREE_POSITIONS.map((tree, index) => (
