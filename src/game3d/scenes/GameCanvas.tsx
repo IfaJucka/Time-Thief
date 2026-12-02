@@ -1,8 +1,10 @@
 import {
   Component,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
+  useState,
   type ErrorInfo,
   type ReactNode,
 } from 'react';
@@ -17,6 +19,11 @@ import {
 } from '../bridge';
 import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
 import { CONTROLS } from '../config/controls';
+import {
+  DEFAULT_QUALITY_TIER,
+  nextQualityTier,
+  type QualityTier,
+} from '../config/quality';
 import { LEVEL1_PROPOSED_LAYOUT } from '../config/level1Layout';
 import { createDevMockBridge } from '../dev/devMockBridge';
 import { EffectsManager } from '../effects/EffectsManager';
@@ -68,6 +75,8 @@ function WebGLContextLifecycle() {
 
   useEffect(() => {
     const canvas = gl.domElement;
+    gl.shadowMap.enabled = true;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap;
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       console.warn('[GameCanvas] WebGL context lost; waiting for restoration.');
@@ -102,7 +111,13 @@ function isEditableElementFocused(): boolean {
   return active instanceof HTMLElement && active.isContentEditable;
 }
 
-function DevShortcuts({ enabled }: { enabled: boolean }) {
+function DevShortcuts({
+  enabled,
+  onCycleQuality,
+}: {
+  enabled: boolean;
+  onCycleQuality: () => void;
+}) {
   const bridge = useGame3DBridge();
 
   useEffect(() => {
@@ -129,6 +144,9 @@ function DevShortcuts({ enabled }: { enabled: boolean }) {
         } else {
           bridge.advanceTutorial();
         }
+      } else if (event.key.toLowerCase() === 'v') {
+        event.preventDefault();
+        onCycleQuality();
       } else if (event.key === '[' || event.key === ']') {
         const currentLevelId = bridge.getState()?.level?.levelId;
         const currentIndex = LEVEL_VISUAL_DEFS.findIndex(
@@ -150,7 +168,7 @@ function DevShortcuts({ enabled }: { enabled: boolean }) {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [bridge, enabled]);
+  }, [bridge, enabled, onCycleQuality]);
 
   return null;
 }
@@ -176,9 +194,13 @@ function DevRendererStatsLogger({ enabled }: { enabled: boolean }) {
 
 function GameSceneContent({
   hasExternalBridge,
+  quality,
+  onCycleQuality,
   children,
 }: {
   hasExternalBridge: boolean;
+  quality: QualityTier;
+  onCycleQuality: () => void;
   children?: ReactNode;
 }) {
   const bridge = useGame3DBridge();
@@ -235,14 +257,18 @@ function GameSceneContent({
 
   return (
     <>
-      <DevShortcuts enabled={!hasExternalBridge && import.meta.env.DEV} />
+      <DevShortcuts
+        enabled={!hasExternalBridge && import.meta.env.DEV}
+        onCycleQuality={onCycleQuality}
+      />
       <DevRendererStatsLogger enabled={import.meta.env.DEV} />
-      <EnvironmentManager />
+      <EnvironmentManager quality={quality} />
       <InteractionSystem
         playerPositionRef={playerPositionRef}
         isInputLockedRef={isInputLockedRef}
+        quality={quality}
       />
-      <EffectsManager playerPositionRef={playerPositionRef} />
+      <EffectsManager playerPositionRef={playerPositionRef} quality={quality} />
       <PlayerController
         playerPositionRef={playerPositionRef}
         playerGroupRef={playerGroupRef}
@@ -263,6 +289,14 @@ function GameSceneContent({
  * Uses the provided Game3DBridge, or falls back to the DEV-ONLY mock bridge when omitted.
  */
 export function GameCanvas({ bridge, children }: GameCanvasProps) {
+  const [quality, setQuality] = useState<QualityTier>(DEFAULT_QUALITY_TIER);
+  const cycleQuality = useCallback(() => {
+    setQuality((current) => {
+      const next = nextQualityTier(current);
+      console.info(`[GameCanvas][DEV] quality tier: ${next}`);
+      return next;
+    });
+  }, []);
   const devFallbackBridge = useMemo(
     () => (bridge ? null : createDevMockBridge()),
     [bridge],
@@ -272,14 +306,24 @@ export function GameCanvas({ bridge, children }: GameCanvasProps) {
   return (
     <Canvas
       shadows
-      dpr={[1, 2]}
+      dpr={[1, 1.75]}
+      gl={{
+        antialias: true,
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1,
+        outputColorSpace: THREE.SRGBColorSpace,
+      }}
       camera={{ fov: 50, near: 0.1, far: 150, position: [-14, 5.5, 9] }}
       style={{ width: '100%', height: '100%', display: 'block' }}
     >
       <SceneErrorBoundary>
         <Game3DBridgeProvider bridge={activeBridge}>
           <WebGLContextLifecycle />
-          <GameSceneContent hasExternalBridge={Boolean(bridge)}>
+          <GameSceneContent
+            hasExternalBridge={Boolean(bridge)}
+            quality={quality}
+            onCycleQuality={cycleQuality}
+          >
             {children}
           </GameSceneContent>
         </Game3DBridgeProvider>

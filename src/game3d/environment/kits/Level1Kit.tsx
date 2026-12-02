@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LEVEL1_LAYOUT_CONFIG } from '../../config/level1Layout';
+import { getQualitySettings } from '../../config/quality';
+import { useProceduralMaterial } from '../../materials/proceduralTextures';
+import { getLevel1TerrainHeight } from './terrainHeight';
 import type { WorldKitProps } from './types';
 
 interface InstanceSpec {
@@ -58,6 +61,22 @@ function applyInstances(
   mesh.instanceMatrix.needsUpdate = true;
 }
 
+function createBankGeometry(width: number, depth: number, centerX: number): THREE.BoxGeometry {
+  const geometry = new THREE.BoxGeometry(width, 0.5, depth, 24, 1, 24);
+  const positions = geometry.getAttribute('position');
+  for (let index = 0; index < positions.count; index += 1) {
+    if (positions.getY(index) > 0.249) {
+      positions.setY(
+        index,
+        positions.getY(index) + getLevel1TerrainHeight(centerX + positions.getX(index), positions.getZ(index)),
+      );
+    }
+  }
+  positions.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /**
  * Reusable World 1 / Level 1 environment kit for The Broken Bridge across
  * PAST (1920), PRESENT (2026), and FUTURE (2126), sharing identical coordinates.
@@ -66,12 +85,41 @@ export function Level1Kit({
   era,
   visualConfig,
   level,
+  quality,
 }: WorldKitProps) {
   const trunkMeshRef = useRef<THREE.InstancedMesh>(null);
   const canopyMeshRef = useRef<THREE.InstancedMesh>(null);
   const rockMeshRef = useRef<THREE.InstancedMesh>(null);
   const crystalMeshRef = useRef<THREE.InstancedMesh>(null);
   const riverRippleRef = useRef<THREE.Mesh>(null);
+  const textureSize = getQualitySettings(quality).textureSize;
+  const terrainMaterial = useProceduralMaterial(
+    'stone',
+    visualConfig.groundColor,
+    textureSize,
+    0.96,
+  );
+  const bankMaterial = useProceduralMaterial(
+    'grass',
+    visualConfig.bankColor,
+    textureSize,
+    0.92,
+  );
+  const waterMaterial = useProceduralMaterial(
+    'sand',
+    visualConfig.waterColor,
+    textureSize,
+    0.28,
+    0.16,
+  );
+  const trunkMaterial = useProceduralMaterial('bark', '#5A402E', textureSize, 0.92);
+  const canopyMaterial = useProceduralMaterial(
+    'grass',
+    visualConfig.propPrimaryColor,
+    textureSize,
+    0.86,
+  );
+  const rockMaterial = useProceduralMaterial('stone', '#3A435C', textureSize, 0.95);
 
   const { worldBounds, westBankBounds, eastBankBounds } = LEVEL1_LAYOUT_CONFIG;
   const riverWidth = level.layout.riverWidth;
@@ -90,22 +138,9 @@ export function Level1Kit({
     const rockGeom = new THREE.DodecahedronGeometry(0.55, 0);
     const crystalGeom = new THREE.OctahedronGeometry(0.45, 0);
     const waterRippleGeom = new THREE.PlaneGeometry(riverWidth * 0.85, totalDepth, 1, 8);
+    const westBankGeom = createBankGeometry(westWidth, totalDepth, westCenterX);
+    const eastBankGeom = createBankGeometry(eastWidth, totalDepth, eastCenterX);
 
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: '#5A402E',
-      roughness: 0.92,
-      flatShading: true,
-    });
-    const canopyMat = new THREE.MeshStandardMaterial({
-      color: visualConfig.propPrimaryColor,
-      roughness: 0.86,
-      flatShading: true,
-    });
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: '#3A435C',
-      roughness: 0.95,
-      flatShading: true,
-    });
     const crystalMat = new THREE.MeshStandardMaterial({
       color: visualConfig.propSecondaryColor,
       emissive: visualConfig.accentGlowColor,
@@ -113,27 +148,70 @@ export function Level1Kit({
       roughness: 0.4,
       flatShading: true,
     });
-    const waterRippleMat = new THREE.MeshBasicMaterial({
-      color: '#63D8DE',
+    const waterRippleMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float waveA = sin(vUv.y * 42.0 + uTime * 1.3);
+          float waveB = sin(vUv.y * 23.0 - vUv.x * 17.0 - uTime * 0.8);
+          float ripple = smoothstep(0.35, 0.95, waveA * 0.55 + waveB * 0.45);
+          gl_FragColor = vec4(vec3(0.24, 0.78, 0.82), 0.08 + ripple * 0.16);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
       transparent: true,
-      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide,
     });
 
     return {
-      geometries: [trunkGeom, canopyGeom, rockGeom, crystalGeom, waterRippleGeom],
-      materials: [trunkMat, canopyMat, rockMat, crystalMat, waterRippleMat],
+      geometries: [
+        trunkGeom,
+        canopyGeom,
+        rockGeom,
+        crystalGeom,
+        waterRippleGeom,
+        westBankGeom,
+        eastBankGeom,
+      ],
+      materials: [crystalMat, waterRippleMat],
       trunkGeom,
       canopyGeom,
       rockGeom,
       crystalGeom,
       waterRippleGeom,
-      trunkMat,
-      canopyMat,
-      rockMat,
+      westBankGeom,
+      eastBankGeom,
+      trunkMat: trunkMaterial,
+      canopyMat: canopyMaterial,
+      rockMat: rockMaterial,
       crystalMat,
       waterRippleMat,
     };
-  }, [riverWidth, totalDepth]);
+  }, [
+    canopyMaterial,
+    eastCenterX,
+    eastWidth,
+    riverWidth,
+    rockMaterial,
+    totalDepth,
+    trunkMaterial,
+    visualConfig.accentGlowColor,
+    visualConfig.propSecondaryColor,
+    visualConfig.propPrimaryColor,
+    westCenterX,
+    westWidth,
+  ]);
 
   useEffect(() => {
     resources.canopyMat.color.set(visualConfig.propPrimaryColor);
@@ -165,6 +243,7 @@ export function Level1Kit({
       return;
     }
     const t = clock.elapsedTime;
+    resources.waterRippleMat.uniforms.uTime!.value = t;
     riverRippleRef.current.position.z = Math.sin(t * 0.9) * 0.45;
     riverRippleRef.current.position.y = -0.22 + Math.sin(t * 2.1) * 0.02;
   });
@@ -174,19 +253,25 @@ export function Level1Kit({
       {/* Deep chasm bed beneath river & ground */}
       <mesh position={[0, -0.8, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[totalWidth + 24, totalDepth + 24]} />
-        <meshStandardMaterial color={visualConfig.groundColor} roughness={0.96} flatShading />
+        <primitive object={terrainMaterial} attach="material" />
       </mesh>
 
       {/* West Bank terrain slab */}
-      <mesh position={[westCenterX, -0.25, 0]} receiveShadow>
-        <boxGeometry args={[westWidth, 0.5, totalDepth]} />
-        <meshStandardMaterial color={visualConfig.bankColor} roughness={0.92} flatShading />
+      <mesh
+        geometry={resources.westBankGeom}
+        position={[westCenterX, -0.25, 0]}
+        receiveShadow
+      >
+        <primitive object={bankMaterial} attach="material" />
       </mesh>
 
       {/* East Bank terrain slab */}
-      <mesh position={[eastCenterX, -0.25, 0]} receiveShadow>
-        <boxGeometry args={[eastWidth, 0.5, totalDepth]} />
-        <meshStandardMaterial color={visualConfig.bankColor} roughness={0.92} flatShading />
+      <mesh
+        geometry={resources.eastBankGeom}
+        position={[eastCenterX, -0.25, 0]}
+        receiveShadow
+      >
+        <primitive object={bankMaterial} attach="material" />
       </mesh>
 
       {/* Animated River Channel */}
@@ -196,12 +281,7 @@ export function Level1Kit({
         receiveShadow
       >
         <planeGeometry args={[riverWidth, totalDepth + 12]} />
-        <meshStandardMaterial
-          color={visualConfig.waterColor}
-          roughness={0.35}
-          metalness={0.15}
-          flatShading
-        />
+        <primitive object={waterMaterial} attach="material" />
       </mesh>
       <mesh
         ref={riverRippleRef}

@@ -121,3 +121,8 @@ Level 1 is canonical. The object coordinates below are **PROPOSED** because no c
 | `last-second` (25) | `fragment-pedestal-kingdom` @ (-11,0,0); `fragment-pedestal-city` @ (-8,0,0); `fragment-pedestal-sunken` @ (-5,0,0); `fragment-pedestal-collapse` @ (-2,0,0); `void-resonance-well` @ (1,0,0); `master-chrono-core` @ (4,0,0); `ending-restore` @ (7,0,0); `ending-rewrite` @ (10,0,0); `ending-destroy` @ (13,0,0) |
 
 **Open questions for Member C / Project Lead:** Confirm or replace the proposed IDs, positions, spawn/bounds, and terrain features before wiring puzzle logic; provide the per-era gameplay state transitions for Worlds 1 Levels 2-5 and Worlds 2-5. The dev mock simulates Level 1 only; Levels 2-25 are explore-only and reject puzzle actions. `[` / `]` switches levels in DEV mock mode only.
+
+## 7. Visual Upgrade
+
+- Quality tiers are `low`, `medium` (default), and `high`; in dev mock mode, press `V` to cycle them. Tiers adjust procedural texture size, shadow-map resolution, grass density, ambient particle count, and optional extras.
+- To add local character or prop models, place `.glb` files under `public/assets/models/` and reference them with an app-relative path such as `/assets/models/arin.glb`. Keep procedural visuals as the fallback; no remote model or texture URLs are used.

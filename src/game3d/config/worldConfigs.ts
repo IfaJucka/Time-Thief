@@ -15,6 +15,12 @@ export interface EraVisualConfig {
   directionalColor: string;
   directionalIntensity: number;
   directionalPosition: readonly [number, number, number];
+  skyZenithColor: string;
+  skyHorizonColor: string;
+  sunColor: string;
+  sunIntensity: number;
+  exposure: number;
+  fogDensity: number;
   groundColor: string;
   bankColor: string;
   waterColor: string;
@@ -47,6 +53,7 @@ function createWorldEraConfigs(
       hemisphereIntensity: number;
       directionalIntensity: number;
       directionalPosition: readonly [number, number, number];
+      exposure: number;
     }
   > = {
     PAST: {
@@ -56,6 +63,7 @@ function createWorldEraConfigs(
       hemisphereIntensity: 0.68,
       directionalIntensity: 1.45,
       directionalPosition: [12, 16, 8],
+      exposure: 1.02,
     },
     PRESENT: {
       fogNear: 17,
@@ -64,6 +72,7 @@ function createWorldEraConfigs(
       hemisphereIntensity: 0.62,
       directionalIntensity: 1.2,
       directionalPosition: [10, 15, 10],
+      exposure: 1,
     },
     FUTURE: {
       fogNear: 14,
@@ -72,6 +81,7 @@ function createWorldEraConfigs(
       hemisphereIntensity: 0.74,
       directionalIntensity: 1.25,
       directionalPosition: [-10, 16, 8],
+      exposure: 0.98,
     },
   };
   const accents = DARK_CHRONO_COLORS.WORLD_ACCENTS[worldId];
@@ -102,6 +112,7 @@ function createEraVisual(
     hemisphereIntensity: number;
     directionalIntensity: number;
     directionalPosition: readonly [number, number, number];
+    exposure: number;
   },
   accents: { readonly primary: string; readonly secondary: string },
   era: TimelineEra,
@@ -109,6 +120,12 @@ function createEraVisual(
   return {
     ...palette,
     ...settings,
+    skyZenithColor:
+      era === 'FUTURE' ? '#17142F' : era === 'PAST' ? '#32443C' : '#263647',
+    skyHorizonColor: palette.fogColor,
+    sunColor: palette.directionalColor,
+    sunIntensity: settings.directionalIntensity * 0.42,
+    fogDensity: 1.1 / settings.fogFar,
     ambientColor: era === 'FUTURE' ? '#B8BEE0' : DARK_CHRONO_COLORS.MOON_SILVER,
     hemisphereSkyColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS[era],
     hemisphereGroundColor:
@@ -144,6 +161,12 @@ export const WORLD_ERA_VISUAL_CONFIGS: Record<
       directionalColor: DARK_CHRONO_COLORS.ANTIQUE_GOLD,
       directionalIntensity: 1.55,
       directionalPosition: [12, 16, 8],
+      skyZenithColor: '#364537',
+      skyHorizonColor: '#A27A48',
+      sunColor: '#F3C879',
+      sunIntensity: 0.72,
+      exposure: 1.04,
+      fogDensity: 0.018,
       groundColor: '#1D2926',
       bankColor: '#27382F',
       waterColor: '#235B6B',
@@ -165,6 +188,12 @@ export const WORLD_ERA_VISUAL_CONFIGS: Record<
       directionalColor: '#D6E2EE',
       directionalIntensity: 1.25,
       directionalPosition: [10, 15, 10],
+      skyZenithColor: '#23364B',
+      skyHorizonColor: '#657F86',
+      sunColor: '#D6E2EE',
+      sunIntensity: 0.55,
+      exposure: 1,
+      fogDensity: 0.02,
       groundColor: DARK_CHRONO_COLORS.SECONDARY_BACKGROUND,
       bankColor: '#222E44',
       waterColor: '#1F6A78',
@@ -186,6 +215,12 @@ export const WORLD_ERA_VISUAL_CONFIGS: Record<
       directionalColor: '#B9A3F2',
       directionalIntensity: 1.25,
       directionalPosition: [-10, 16, 9],
+      skyZenithColor: '#211B3C',
+      skyHorizonColor: '#5D4D79',
+      sunColor: '#C4B1F3',
+      sunIntensity: 0.58,
+      exposure: 0.98,
+      fogDensity: 0.021,
       groundColor: '#191933',
       bankColor: '#232447',
       waterColor: '#2A436E',

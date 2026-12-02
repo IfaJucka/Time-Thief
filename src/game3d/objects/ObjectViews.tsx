@@ -10,6 +10,11 @@ import type {
   WorldObject,
 } from '../../shared';
 import { DARK_CHRONO_COLORS } from '../../shared';
+import {
+  getQualitySettings,
+  type QualityTier,
+} from '../config/quality';
+import { useProceduralMaterial } from '../materials/proceduralTextures';
 
 export interface ObjectVisualFlags {
   isFocused: boolean;
@@ -237,16 +242,30 @@ export function TreeView({
   eraState,
   era,
   flags,
+  quality,
 }: {
   obj: WorldObject;
   eraState: EraObjectState;
   era: TimelineEra;
   flags: ObjectVisualFlags;
+  quality: QualityTier;
 }) {
   const trunkGroupRef = useRef<THREE.Group>(null);
   const canopyGroupRef = useRef<THREE.Group>(null);
   const essenceRef = useRef<THREE.Mesh>(null);
   const targetColorRef = useRef(new THREE.Color());
+  const trunkMaterial = useProceduralMaterial(
+    'bark',
+    '#6A4C34',
+    getQualitySettings(quality).textureSize,
+    0.9,
+  );
+  const canopyMaterial = useProceduralMaterial(
+    'grass',
+    DARK_CHRONO_COLORS.WORLD_ACCENTS['world-1'].secondary,
+    getQualitySettings(quality).textureSize,
+    0.85,
+  );
 
   const resources = useMemo(() => {
     const trunkGeom = new THREE.CylinderGeometry(0.38, 0.58, 2.7, 7);
@@ -254,16 +273,6 @@ export function TreeView({
     const canopyUpperGeom = new THREE.ConeGeometry(1.25, 1.9, 7);
     const essenceGeom = new THREE.OctahedronGeometry(0.32, 0);
 
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: '#6A4C34',
-      roughness: 0.9,
-      flatShading: true,
-    });
-    const canopyMat = new THREE.MeshStandardMaterial({
-      color: DARK_CHRONO_COLORS.WORLD_ACCENTS['world-1'].secondary,
-      roughness: 0.85,
-      flatShading: true,
-    });
     const essenceMat = new THREE.MeshStandardMaterial({
       color: DARK_CHRONO_COLORS.CHRONO_CYAN,
       emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
@@ -273,16 +282,16 @@ export function TreeView({
 
     return {
       geometries: [trunkGeom, canopyLowerGeom, canopyUpperGeom, essenceGeom],
-      materials: [trunkMat, canopyMat, essenceMat],
+      materials: [essenceMat],
       trunkGeom,
       canopyLowerGeom,
       canopyUpperGeom,
       essenceGeom,
-      trunkMat,
-      canopyMat,
+      trunkMat: trunkMaterial,
+      canopyMat: canopyMaterial,
       essenceMat,
     };
-  }, []);
+  }, [canopyMaterial, trunkMaterial]);
 
   useEffect(() => {
     return () => {
@@ -536,57 +545,60 @@ export function BridgeView({
   eraState,
   era,
   flags,
+  quality,
 }: {
   obj: WorldObject;
   eraState: EraObjectState;
   era: TimelineEra;
   flags: ObjectVisualFlags;
+  quality: QualityTier;
 }) {
   const rootSpanRef = useRef<THREE.Group>(null);
   const brokenGroupRef = useRef<THREE.Group>(null);
 
   const isTraversable =
     eraState.isWalkable || eraState.bridgeState === 'TRAVERSABLE_ROOTS';
+  const rootDeckMaterial = useProceduralMaterial(
+    'wood',
+    '#58476E',
+    getQualitySettings(quality).textureSize,
+    0.85,
+  );
+  const rootRailMaterial = useProceduralMaterial(
+    'bark',
+    '#756199',
+    getQualitySettings(quality).textureSize,
+    0.82,
+  );
+  const stubMaterial = useProceduralMaterial(
+    'wood',
+    '#6D4B32',
+    getQualitySettings(quality).textureSize,
+    0.9,
+  );
 
   const resources = useMemo(() => {
     const rootDeckGeom = new THREE.BoxGeometry(5.4, 0.24, 2.8);
     const rootRailGeom = new THREE.BoxGeometry(5.2, 0.16, 0.26);
     const stubGeom = new THREE.BoxGeometry(1.6, 0.2, 2.6);
 
-    const rootDeckMat = new THREE.MeshStandardMaterial({
-      color: '#58476E',
-      emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
-      emissiveIntensity: 0.22,
-      roughness: 0.85,
-      flatShading: true,
-    });
-    const rootRailMat = new THREE.MeshStandardMaterial({
-      color: '#756199',
-      roughness: 0.82,
-      flatShading: true,
-    });
-    const stubMat = new THREE.MeshStandardMaterial({
-      color: '#6D4B32',
-      roughness: 0.9,
-      flatShading: true,
-    });
+    rootDeckMaterial.emissive.set(DARK_CHRONO_COLORS.CHRONO_CYAN);
+    rootDeckMaterial.emissiveIntensity = 0.22;
 
     return {
       geometries: [rootDeckGeom, rootRailGeom, stubGeom],
-      materials: [rootDeckMat, rootRailMat, stubMat],
       rootDeckGeom,
       rootRailGeom,
       stubGeom,
-      rootDeckMat,
-      rootRailMat,
-      stubMat,
+      rootDeckMat: rootDeckMaterial,
+      rootRailMat: rootRailMaterial,
+      stubMat: stubMaterial,
     };
-  }, []);
+  }, [rootDeckMaterial, rootRailMaterial, stubMaterial]);
 
   useEffect(() => {
     return () => {
       for (const g of resources.geometries) g.dispose();
-      for (const m of resources.materials) m.dispose();
     };
   }, [resources]);
 

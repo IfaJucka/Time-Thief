@@ -1,5 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { getQualitySettings } from '../../config/quality';
+import { useProceduralMaterial } from '../../materials/proceduralTextures';
 import { PropScatter, type PropScatterStyle } from './PropScatter';
 import { TerrainFeatureRenderer } from './TerrainFeatureRenderer';
 import type { WorldKitProps } from './types';
@@ -10,21 +12,24 @@ export function WorldBaseKit({
   level,
   visualDef,
   style,
+  quality,
 }: WorldKitProps & { style: PropScatterStyle }) {
+  const groundMaterial = useProceduralMaterial(
+    style === 'coral' ? 'sand' : style === 'city' || style === 'future' ? 'stone' : 'grass',
+    visualConfig.groundColor,
+    getQualitySettings(quality).textureSize,
+    style === 'future' ? 0.62 : 0.94,
+    style === 'future' ? 0.25 : 0,
+  );
   const resources = useMemo(() => {
     const geometry = new THREE.PlaneGeometry(
       visualDef.bounds.maxX - visualDef.bounds.minX,
       visualDef.bounds.maxZ - visualDef.bounds.minZ,
+      48,
+      48,
     );
-    const material = new THREE.MeshStandardMaterial({
-      color: visualConfig.groundColor,
-      roughness: 0.96,
-      flatShading: true,
-      side: THREE.DoubleSide,
-    });
-    return { geometry, material };
+    return { geometry };
   }, [
-    visualConfig.groundColor,
     visualDef.bounds.maxX,
     visualDef.bounds.maxZ,
     visualDef.bounds.minX,
@@ -34,7 +39,6 @@ export function WorldBaseKit({
   useEffect(() => {
     return () => {
       resources.geometry.dispose();
-      resources.material.dispose();
     };
   }, [resources]);
 
@@ -45,7 +49,7 @@ export function WorldBaseKit({
     <group name={`${style}-world-${visualDef.levelNumber}`}>
       <mesh
         geometry={resources.geometry}
-        material={resources.material}
+        material={groundMaterial}
         position={[centerX, -0.04, centerZ]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
@@ -61,6 +65,8 @@ export function WorldBaseKit({
         era={era}
         style={style}
         visualConfig={visualConfig}
+        level={level}
+        quality={quality}
       />
     </group>
   );

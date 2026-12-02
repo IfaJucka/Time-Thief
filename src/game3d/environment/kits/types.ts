@@ -5,6 +5,7 @@ import type {
 } from '../../../shared';
 import type { EraVisualConfig } from '../../config/worldConfigs';
 import type { LevelVisualDef } from '../../levels';
+import type { QualityTier } from '../../config/quality';
 
 export interface WorldKitProps {
   worldId: WorldId;
@@ -12,4 +13,5 @@ export interface WorldKitProps {
   visualConfig: EraVisualConfig;
   level: LevelState;
   visualDef: LevelVisualDef;
+  quality: QualityTier;
 }

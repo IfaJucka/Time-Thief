@@ -4,6 +4,7 @@ import type * as THREE from 'three';
 import type { BridgeCommandResponse } from '../../bridge';
 import { useGame3DBridge, useGameSelector } from '../bridge';
 import { CONTROLS } from '../config/controls';
+import type { QualityTier } from '../config/quality';
 import { getLevelVisualDef } from '../levels';
 import { ObjectRenderer } from '../objects';
 import {
@@ -19,6 +20,7 @@ import {
 export interface InteractionSystemProps {
   playerPositionRef: RefObject<THREE.Vector3>;
   isInputLockedRef?: RefObject<boolean>;
+  quality: QualityTier;
 }
 
 function isEditableElementFocused(): boolean {
@@ -43,6 +45,7 @@ function isEditableElementFocused(): boolean {
 export function InteractionSystem({
   playerPositionRef,
   isInputLockedRef,
+  quality,
 }: InteractionSystemProps) {
   const bridge = useGame3DBridge();
   const screen = useGameSelector((s) => s?.screen ?? 'MENU');
@@ -246,6 +249,7 @@ export function InteractionSystem({
       rejectedTarget={rejectedTarget}
       onHoverChange={setHoveredId}
       onInspectClick={handleInspectClick}
+      quality={quality}
     />
   );
 }

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { TimelineEra, WorldPosition } from '../../shared';
 import { DARK_CHRONO_COLORS } from '../../shared';
 import { useGameSelector, useWorld3DEvents } from '../bridge';
+import { getQualitySettings, type QualityTier } from '../config/quality';
 import { getLevelVisualDef } from '../levels';
 import {
   getKnownLevelObjects,
@@ -12,8 +13,6 @@ import {
   isFiniteWorldPosition,
 } from '../systems/stateValidation';
 
-const MAX_ACTION_PARTICLES = 180;
-const MAX_AMBIENT_PARTICLES = 72;
 const MAX_RINGS = 4;
 
 interface PooledParticle {
@@ -51,6 +50,7 @@ interface PooledRing {
 
 export interface EffectsManagerProps {
   playerPositionRef: RefObject<THREE.Vector3>;
+  quality: QualityTier;
 }
 
 function getEraAmbientHex(era: TimelineEra): string {
@@ -61,7 +61,10 @@ function getEraAmbientHex(era: TimelineEra): string {
  * Pooled, event-driven VFX system driven by World3DEventSink.
  * Uses pre-allocated typed arrays and fixed pools for zero per-frame allocations.
  */
-export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
+export function EffectsManager({ playerPositionRef, quality }: EffectsManagerProps) {
+  const qualitySettings = getQualitySettings(quality);
+  const ambientParticleCount = qualitySettings.ambientParticleCount;
+  const actionParticleCount = qualitySettings.actionParticleCount;
   const activeEra = getSafeTimelineEra(
     useGameSelector((s) => s?.timeline?.activeEra),
   );
@@ -74,7 +77,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
 
   const actionPool = useMemo<PooledParticle[]>(
     () =>
-      Array.from({ length: MAX_ACTION_PARTICLES }, () => ({
+      Array.from({ length: actionParticleCount }, () => ({
         active: false,
         mode: 'burst',
         x: 0,
@@ -95,7 +98,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
         g: 0.85,
         b: 0.82,
       })),
-    [],
+    [actionParticleCount],
   );
 
   const ringPool = useMemo<PooledRing[]>(
@@ -130,9 +133,9 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
   });
 
   const resources = useMemo(() => {
-    const actionPositions = new Float32Array(MAX_ACTION_PARTICLES * 3);
-    const actionColors = new Float32Array(MAX_ACTION_PARTICLES * 3);
-    for (let i = 0; i < MAX_ACTION_PARTICLES; i += 1) {
+    const actionPositions = new Float32Array(actionParticleCount * 3);
+    const actionColors = new Float32Array(actionParticleCount * 3);
+    for (let i = 0; i < actionParticleCount; i += 1) {
       actionPositions[i * 3 + 1] = -100;
     }
 
@@ -153,8 +156,8 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
       depthWrite: false,
     });
 
-    const ambientPositions = new Float32Array(MAX_AMBIENT_PARTICLES * 3);
-    for (let i = 0; i < MAX_AMBIENT_PARTICLES; i += 1) {
+    const ambientPositions = new Float32Array(ambientParticleCount * 3);
+    for (let i = 0; i < ambientParticleCount; i += 1) {
       ambientPositions[i * 3] = (Math.random() - 0.5) * 34;
       ambientPositions[i * 3 + 1] = 0.5 + Math.random() * 4.5;
       ambientPositions[i * 3 + 2] = (Math.random() - 0.5) * 24;
@@ -214,7 +217,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
       beamGeom,
       beamMat,
     };
-  }, []);
+  }, [actionParticleCount, ambientParticleCount]);
 
   const tempColor = useMemo(() => new THREE.Color(), []);
   const ambientTargetColor = useMemo(() => new THREE.Color(), []);
@@ -249,7 +252,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     for (const particle of actionPool) {
       particle.active = false;
     }
-    for (let index = 0; index < MAX_ACTION_PARTICLES; index += 1) {
+    for (let index = 0; index < actionParticleCount; index += 1) {
       resources.actionPositions[index * 3 + 1] = -100;
     }
     resources.actionPosAttr.needsUpdate = true;
@@ -261,7 +264,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     }
     beamStateRef.current.active = false;
     if (beamRef.current) beamRef.current.visible = false;
-  }, [actionPool, levelId, resources, ringPool]);
+  }, [actionParticleCount, actionPool, levelId, resources, ringPool]);
 
   const spawnStream = (
     from: WorldPosition,
@@ -275,7 +278,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     tempColor.set(hexColor);
     for (let i = 0; i < count; i += 1) {
       const idx = actionCursorRef.current;
-      actionCursorRef.current = (idx + 1) % MAX_ACTION_PARTICLES;
+      actionCursorRef.current = (idx + 1) % actionParticleCount;
       const p = actionPool[idx];
       if (!p) continue;
       p.active = true;
@@ -312,7 +315,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     tempColor.set(hexColor);
     for (let i = 0; i < count; i += 1) {
       const idx = actionCursorRef.current;
-      actionCursorRef.current = (idx + 1) % MAX_ACTION_PARTICLES;
+      actionCursorRef.current = (idx + 1) % actionParticleCount;
       const p = actionPool[idx];
       if (!p) continue;
       const angle = (i / count) * Math.PI * 2 + Math.random() * 0.4;
@@ -445,7 +448,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
 
     // Update pooled action particles
     let anyParticleDirty = false;
-    for (let i = 0; i < MAX_ACTION_PARTICLES; i += 1) {
+    for (let i = 0; i < actionParticleCount; i += 1) {
       const p = actionPool[i];
       if (!p || !p.active) continue;
       anyParticleDirty = true;
@@ -490,7 +493,7 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     ambientTargetColor.set(getEraAmbientHex(activeEra));
     resources.ambientMat.color.lerp(ambientTargetColor, 1 - Math.exp(-4 * dt));
     const elapsed = clock.elapsedTime;
-    for (let i = 0; i < MAX_AMBIENT_PARTICLES; i += 1) {
+    for (let i = 0; i < ambientParticleCount; i += 1) {
       const baseIdx = i * 3;
       const y = (resources.ambientPositions[baseIdx + 1] ?? 1) + dt * 0.18;
       resources.ambientPositions[baseIdx + 1] = y > 5.5 ? 0.4 : y;

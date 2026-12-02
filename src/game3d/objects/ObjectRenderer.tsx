@@ -6,6 +6,10 @@ import type {
 } from '../../shared';
 import { useGameSelector } from '../bridge';
 import { CONTROLS } from '../config/controls';
+import {
+  DEFAULT_QUALITY_TIER,
+  type QualityTier,
+} from '../config/quality';
 import { getLevelVisualDef } from '../levels';
 import {
   getKnownLevelObjects,
@@ -29,6 +33,7 @@ export interface ObjectRendererProps {
   rejectedTarget?: { id: string; untilMs: number } | null;
   onHoverChange?: (id: string | null) => void;
   onInspectClick?: (id: string) => void;
+  quality?: QualityTier;
 }
 
 function formatObjectHint(obj: WorldObject, eraState: EraObjectState): string | null {
@@ -62,6 +67,7 @@ export const ObjectRenderer = memo(function ObjectRenderer({
   rejectedTarget = null,
   onHoverChange,
   onInspectClick,
+  quality = DEFAULT_QUALITY_TIER,
 }: ObjectRendererProps) {
   const levelId = useGameSelector((s) => s?.level?.levelId ?? null);
   const visualDef = getLevelVisualDef(levelId);
@@ -166,6 +172,7 @@ export const ObjectRenderer = memo(function ObjectRenderer({
                 eraState={eraState}
                 era={activeEra}
                 flags={flags}
+                quality={quality}
               />
             );
           case 'SEED':
@@ -186,6 +193,7 @@ export const ObjectRenderer = memo(function ObjectRenderer({
                 eraState={eraState}
                 era={activeEra}
                 flags={flags}
+                quality={quality}
               />
             );
           case 'CHRONO_ANCHOR':
