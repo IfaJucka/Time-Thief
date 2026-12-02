@@ -4,6 +4,13 @@ import * as THREE from 'three';
 import type { TimelineEra, WorldPosition } from '../../shared';
 import { DARK_CHRONO_COLORS } from '../../shared';
 import { useGameSelector, useWorld3DEvents } from '../bridge';
+import { getLevelVisualDef } from '../levels';
+import {
+  getKnownLevelObjects,
+  getSafeWorldPosition,
+  getSafeTimelineEra,
+  isFiniteWorldPosition,
+} from '../systems/stateValidation';
 
 const MAX_ACTION_PARTICLES = 180;
 const MAX_AMBIENT_PARTICLES = 72;
@@ -55,7 +62,10 @@ function getEraAmbientHex(era: TimelineEra): string {
  * Uses pre-allocated typed arrays and fixed pools for zero per-frame allocations.
  */
 export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
-  const activeEra = useGameSelector((s) => s?.timeline.activeEra ?? 'PAST');
+  const activeEra = getSafeTimelineEra(
+    useGameSelector((s) => s?.timeline?.activeEra),
+  );
+  const levelId = useGameSelector((s) => s?.level?.levelId ?? null);
 
   const actionPointsRef = useRef<THREE.Points>(null);
   const ambientPointsRef = useRef<THREE.Points>(null);
@@ -226,12 +236,42 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     };
   }, [resources]);
 
+  const previousLevelIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (previousLevelIdRef.current === null) {
+      previousLevelIdRef.current = levelId;
+      return;
+    }
+    if (previousLevelIdRef.current === levelId) {
+      return;
+    }
+    previousLevelIdRef.current = levelId;
+    for (const particle of actionPool) {
+      particle.active = false;
+    }
+    for (let index = 0; index < MAX_ACTION_PARTICLES; index += 1) {
+      resources.actionPositions[index * 3 + 1] = -100;
+    }
+    resources.actionPosAttr.needsUpdate = true;
+    for (const ring of ringPool) {
+      ring.active = false;
+    }
+    for (const mesh of ringRefs.current) {
+      if (mesh) mesh.visible = false;
+    }
+    beamStateRef.current.active = false;
+    if (beamRef.current) beamRef.current.visible = false;
+  }, [actionPool, levelId, resources, ringPool]);
+
   const spawnStream = (
     from: WorldPosition,
     to: WorldPosition,
     hexColor: string,
     count = 24,
   ) => {
+    if (!isFiniteWorldPosition(from) || !isFiniteWorldPosition(to)) {
+      return;
+    }
     tempColor.set(hexColor);
     for (let i = 0; i < count; i += 1) {
       const idx = actionCursorRef.current;
@@ -266,6 +306,9 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     count = 28,
     speed = 3.2,
   ) => {
+    if (!isFiniteWorldPosition(origin)) {
+      return;
+    }
     tempColor.set(hexColor);
     for (let i = 0; i < count; i += 1) {
       const idx = actionCursorRef.current;
@@ -291,6 +334,9 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
   };
 
   const spawnRing = (origin: WorldPosition, hexColor: string, maxRadius = 6.5) => {
+    if (!isFiniteWorldPosition(origin)) {
+      return;
+    }
     const idx = ringCursorRef.current;
     ringCursorRef.current = (idx + 1) % MAX_RINGS;
     const ring = ringPool[idx];
@@ -307,8 +353,12 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
 
   useWorld3DEvents({
     onChronoAction: (event, state) => {
-      const targetPos = state.level.objects[event.targetObjectId]?.position;
-      if (!targetPos) return;
+      const visualDef = getLevelVisualDef(state?.level?.levelId);
+      const targetPos = getKnownLevelObjects(
+        state?.level?.objects,
+        visualDef,
+      )[event.targetObjectId]?.position;
+      if (!isFiniteWorldPosition(targetPos)) return;
       const p = playerPositionRef.current;
       const playerPos: WorldPosition = { x: p.x, y: p.y, z: p.z };
 
@@ -320,12 +370,19 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
     },
     onTimelineChanged: (event) => {
       const p = playerPositionRef.current;
-      const accent = DARK_CHRONO_COLORS.TIMELINE_ACCENTS[event.transition.toEra];
+      const accent =
+        DARK_CHRONO_COLORS.TIMELINE_ACCENTS[
+          getSafeTimelineEra(event.transition?.toEra)
+        ];
       spawnRing({ x: p.x, y: p.y, z: p.z }, accent, 8.5);
       spawnBurst({ x: p.x, y: p.y, z: p.z }, accent, 20, 2.6);
     },
     onObjectStateChanged: (event, state) => {
-      const obj = state.level.objects[event.objectId];
+      const visualDef = getLevelVisualDef(state?.level?.levelId);
+      const obj = getKnownLevelObjects(
+        state?.level?.objects,
+        visualDef,
+      )[event.objectId];
       if (!obj) return;
       const growth = event.nextState.treeGrowthState;
       if (
@@ -341,22 +398,34 @@ export function EffectsManager({ playerPositionRef }: EffectsManagerProps) {
       }
     },
     onEnergyWellCollected: (event, state) => {
-      const well = state.level.energyWells.find((w) => w.id === event.energyWellId);
-      const pos = well?.position ?? {
-        x: playerPositionRef.current.x,
-        y: playerPositionRef.current.y,
-        z: playerPositionRef.current.z,
-      };
+      const wells = state?.level?.energyWells;
+      const well = Array.isArray(wells)
+        ? wells.find((w) => w.id === event.energyWellId)
+        : undefined;
+      if (!well || !isFiniteWorldPosition(well.position)) return;
+      const pos = well.position;
       spawnBurst(pos, DARK_CHRONO_COLORS.CHRONO_CYAN, 28, 3.5);
       spawnRing(pos, DARK_CHRONO_COLORS.ANTIQUE_GOLD, 4.0);
     },
     onPuzzleCompleted: (_event, state) => {
-      const anchor = state.level.objects['chrono-anchor'];
-      const pos = anchor?.position ?? {
+      const visualDef = getLevelVisualDef(state?.level?.levelId);
+      const anchor = getKnownLevelObjects(
+        state?.level?.objects,
+        visualDef,
+      )['chrono-anchor'];
+      const fallbackPos = {
         x: playerPositionRef.current.x,
         y: playerPositionRef.current.y,
         z: playerPositionRef.current.z,
       };
+      const safeFallbackPos = getSafeWorldPosition(
+        fallbackPos,
+        visualDef.spawn,
+        visualDef.bounds,
+      );
+      const pos = isFiniteWorldPosition(anchor?.position)
+        ? anchor.position
+        : safeFallbackPos;
       beamStateRef.current = {
         active: true,
         x: pos.x,

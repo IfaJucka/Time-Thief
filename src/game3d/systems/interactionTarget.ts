@@ -11,6 +11,10 @@ import type {
   WorldPosition,
 } from '../../shared';
 import { DEFAULT_INTERACTION_RADIUS } from '../../shared';
+import {
+  getSafeTimelineEra,
+  isFiniteWorldPosition,
+} from './stateValidation';
 
 export interface ObjectInteractionTarget {
   kind: 'OBJECT';
@@ -42,27 +46,40 @@ export function selectInteractionTarget(
   era: TimelineEra,
   defaultRadius: number = DEFAULT_INTERACTION_RADIUS,
 ): InteractionTarget | null {
+  if (!isFiniteWorldPosition(playerPos)) {
+    return null;
+  }
+  const activeEra = getSafeTimelineEra(era);
+  const safeDefaultRadius =
+    Number.isFinite(defaultRadius) && defaultRadius > 0
+      ? defaultRadius
+      : DEFAULT_INTERACTION_RADIUS;
   const objectList: readonly WorldObject[] = Array.isArray(objects)
     ? objects
-    : Object.values(objects);
+    : objects && typeof objects === 'object'
+      ? Object.values(objects)
+      : [];
 
   let bestTarget: InteractionTarget | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
 
   for (const obj of objectList) {
-    const eraState = obj.statesByEra[era];
-    if (!eraState.isVisible) {
+    const eraState = obj?.statesByEra?.[activeEra];
+    if (!eraState?.isVisible || !isFiniteWorldPosition(obj.position)) {
       continue;
     }
 
-    const radius = obj.interactionRadius > 0 ? obj.interactionRadius : defaultRadius;
+    const radius =
+      Number.isFinite(obj.interactionRadius) && obj.interactionRadius > 0
+        ? obj.interactionRadius
+        : safeDefaultRadius;
     const distance = Math.hypot(
       obj.position.x - playerPos.x,
       obj.position.y - playerPos.y,
       obj.position.z - playerPos.z,
     );
 
-    if (distance <= radius && distance < bestDistance) {
+    if (Number.isFinite(distance) && distance <= radius && distance < bestDistance) {
       bestDistance = distance;
       bestTarget = {
         kind: 'OBJECT',
@@ -74,8 +91,14 @@ export function selectInteractionTarget(
     }
   }
 
-  for (const well of wells) {
-    if (well.era !== era || well.consumed) {
+  for (const well of Array.isArray(wells) ? wells : []) {
+    if (
+      !well ||
+      well.era !== activeEra ||
+      well.consumed ||
+      typeof well.id !== 'string' ||
+      !isFiniteWorldPosition(well.position)
+    ) {
       continue;
     }
 
@@ -85,7 +108,11 @@ export function selectInteractionTarget(
       well.position.z - playerPos.z,
     );
 
-    if (distance <= defaultRadius && distance < bestDistance) {
+    if (
+      Number.isFinite(distance) &&
+      distance <= safeDefaultRadius &&
+      distance < bestDistance
+    ) {
       bestDistance = distance;
       bestTarget = {
         kind: 'ENERGY_WELL',

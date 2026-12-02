@@ -5,9 +5,16 @@
 
 import type {
   GameSessionState,
+  TimelineEra,
+  WorldObject,
   WorldPosition,
 } from '../../shared';
 import type { LevelTerrainFeature, LevelVisualDef } from '../levels';
+import {
+  getKnownLevelObjects,
+  getSafeTimelineEra,
+  isFiniteWorldPosition,
+} from './stateValidation';
 
 export interface CircleCollider {
   id: string;
@@ -144,10 +151,18 @@ export function resolveMovement(
   colliders: readonly Collider2D[],
   bounds: WorldBounds2D,
 ): WorldPosition {
-  let nextX = position.x + delta.x;
-  let nextZ = position.z + delta.z;
+  const safeRadius = Number.isFinite(radius) && radius >= 0 ? radius : 0.45;
+  const startX = isFiniteWorldPosition(position)
+    ? position.x
+    : (bounds.minX + bounds.maxX) * 0.5;
+  const startY = isFiniteWorldPosition(position) ? position.y : 0;
+  const startZ = isFiniteWorldPosition(position)
+    ? position.z
+    : (bounds.minZ + bounds.maxZ) * 0.5;
+  let nextX = startX + (Number.isFinite(delta.x) ? delta.x : 0);
+  let nextZ = startZ + (Number.isFinite(delta.z) ? delta.z : 0);
 
-  const clampedInitial = clampToBounds(nextX, nextZ, radius, bounds);
+  const clampedInitial = clampToBounds(nextX, nextZ, safeRadius, bounds);
   nextX = clampedInitial.x;
   nextZ = clampedInitial.z;
 
@@ -156,20 +171,20 @@ export function resolveMovement(
     for (const collider of colliders) {
       const pushed =
         collider.kind === 'circle'
-          ? pushOutFromCircle(nextX, nextZ, radius, collider)
-          : pushOutFromAabb(nextX, nextZ, radius, collider);
+          ? pushOutFromCircle(nextX, nextZ, safeRadius, collider)
+          : pushOutFromAabb(nextX, nextZ, safeRadius, collider);
       nextX = pushed.x;
       nextZ = pushed.z;
     }
 
-    const clamped = clampToBounds(nextX, nextZ, radius, bounds);
+    const clamped = clampToBounds(nextX, nextZ, safeRadius, bounds);
     nextX = clamped.x;
     nextZ = clamped.z;
   }
 
   return {
     x: nextX,
-    y: position.y,
+    y: startY,
     z: nextZ,
   };
 }
@@ -184,12 +199,16 @@ export function buildColliders(
   visualDef: LevelVisualDef,
 ): Collider2D[] {
   const colliders: Collider2D[] = [];
-  const activeEra = state.timeline.activeEra;
+  if (!state?.level || !state.timeline) {
+    return colliders;
+  }
+  const activeEra = getSafeTimelineEra(state.timeline.activeEra);
+  const objects = getKnownLevelObjects(state.level.objects, visualDef);
 
-  for (const obj of Object.values(state.level.objects)) {
-    const eraState = obj.statesByEra[activeEra];
+  for (const obj of Object.values(objects)) {
+    const eraState = obj.statesByEra?.[activeEra];
     if (
-      !eraState.isVisible ||
+      !eraState?.isVisible ||
       !eraState.isSolid ||
       eraState.isWalkable ||
       obj.type === 'RIVER'
@@ -233,7 +252,13 @@ export function buildColliders(
   }
 
   for (const feature of visualDef.terrainFeatures ?? []) {
-    addTerrainFeatureColliders(colliders, feature, state, visualDef.bounds);
+    addTerrainFeatureColliders(
+      colliders,
+      feature,
+      objects,
+      activeEra,
+      visualDef.bounds,
+    );
   }
 
   return colliders;
@@ -242,13 +267,12 @@ export function buildColliders(
 function addTerrainFeatureColliders(
   colliders: Collider2D[],
   feature: LevelTerrainFeature,
-  state: GameSessionState,
+  objects: Record<string, WorldObject>,
+  activeEra: TimelineEra,
   worldBounds: WorldBounds2D,
 ): void {
   const isWalkable = feature.stateObjectId
-    ? state.level.objects[feature.stateObjectId]?.statesByEra[
-        state.timeline.activeEra
-      ].isWalkable ?? false
+    ? objects[feature.stateObjectId]?.statesByEra[activeEra]?.isWalkable ?? false
     : false;
   const addRect = (
     id: string,
@@ -312,6 +336,13 @@ export function isPositionBlocked(
   colliders: readonly Collider2D[],
   bounds: WorldBounds2D = DEFAULT_BOUNDS,
 ): boolean {
+  if (
+    !isFiniteWorldPosition(position) ||
+    !Number.isFinite(radius) ||
+    radius < 0
+  ) {
+    return true;
+  }
   if (
     position.x < bounds.minX + radius ||
     position.x > bounds.maxX - radius ||

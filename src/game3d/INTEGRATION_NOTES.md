@@ -8,15 +8,15 @@ This file documents cross-module wiring, controls, exported APIs, assumptions, a
 
 Currently `src/App.tsx` renders `<GameCanvas />` without a `bridge` prop, so `<GameCanvas />` falls back to its DEV-ONLY mock (`src/game3d/dev/devMockBridge.ts`).
 
-Once Member C implements `GameEnginePort` in `src/logic/`, wire the single `GameBridge` instance in `src/App.tsx` (or a root provider) and pass it into `<GameCanvas />`:
+`GameCanvas` must receive the same `GameBridge` instance that the UI uses. The wiring in `src/App.tsx` is:
 
 ```tsx
 import { createGameBridge } from './bridge';
 import { GameCanvas } from './game3d';
-// import { createGameEngine } from './logic'; // Member C
+import { enginePort } from './logic'; // Member C must export a GameEnginePort instance.
 
 const bridge = createGameBridge();
-// bridge.attachLogic(createGameEngine());
+bridge.attachLogic(enginePort);
 
 export function App() {
   return (
@@ -30,6 +30,7 @@ export function App() {
 
 - `GameCanvas` accepts `bridge?: Game3DBridge` (a strict `Pick<IGameBridge, ...>` subset of `IGameBridge`).
 - If `bridge` is passed before `bridge.attachLogic(...)` is called (`!bridge.isReady()` or `getState() === null`), `GameCanvas` logs one warning and renders a safe empty Dark Chrono scene instead of crashing.
+- `src/logic/` currently has no engine implementation/export, so the `enginePort` import above is pending Member C's factory/instance export; do not omit `bridge={bridge}` when wiring it.
 
 ---
 
@@ -49,6 +50,8 @@ export function App() {
   - `[` / `]`: Load the previous/next visual level (1-25); only Level 1 puzzle rules are simulated.
 
 ### Exported Guided Crossing API (for Member A / Lead "Cross Bridge" button)
+
+`requestGuidedCrossing` is exported by `src/game3d/index.ts`:
 ```ts
 import { requestGuidedCrossing } from './game3d';
 
@@ -82,6 +85,7 @@ The dev mock uses player spawn `(-6, 0, 0)`, safe banks `(-4, 0, 0)` and `(4, 0,
 The 3D player follows `state.player.position` when an authoritative state change moves it more than `0.75` horizontal units; local movement remains authoritative within that tolerance. In 2126, logic relocates a player on the roots to the nearest safe bank when switching to an earlier era.
 
 **Open question:** How will `App.tsx` provide the real `GameBridge` to `<GameCanvas bridge={...} />` once the Member C engine is wired?
+**Lead decision needed:** Confirm the `src/logic/` export that will provide the `GameEnginePort` instance used by `bridge.attachLogic(...)`.
 
 `buildColliders` opens the river only when the active era's `river-bridge.isWalkable` is true. The dev mock defaults to free play; `{ enableTutorial: true }` or the dev `T` key enables its 9-step tutorial. `PlayerController` and `InteractionSystem` disable input while `state.screen !== 'PLAYING'`.
 

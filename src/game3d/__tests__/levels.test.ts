@@ -9,6 +9,11 @@ import {
   LEVEL_VISUAL_DEFS,
 } from '../levels';
 import { buildColliders, isPositionBlocked } from '../systems/collision';
+import {
+  getKnownLevelObjects,
+  getSafeTimelineEra,
+  getSafeWorldPosition,
+} from '../systems/stateValidation';
 
 describe('data-driven level visuals', () => {
   it('defines 25 levels with unique in-bounds objects and an unblocked spawn', () => {
@@ -75,5 +80,32 @@ describe('data-driven level visuals', () => {
 
   it('falls back to the canonical Level 1 definition for unknown ids', () => {
     expect(getLevelVisualDef('unknown-level').id).toBe('broken-bridge');
+  });
+
+  it('sanitizes invalid era, position, and object-id state before rendering', () => {
+    const level = getLevelVisualDef('broken-bridge');
+    const state = createDevMockBridge().getState()!;
+    const objects = getKnownLevelObjects(
+      {
+        ...state.level.objects,
+        'unknown-object': state.level.objects['mature-tree'],
+        'mature-tree': {
+          ...state.level.objects['mature-tree']!,
+          position: { x: Number.NaN, y: 0, z: 0 },
+        },
+      },
+      level,
+    );
+
+    expect(getSafeTimelineEra('UNKNOWN')).toBe('PAST');
+    expect(getSafeWorldPosition(null, level.spawn, level.bounds)).toEqual(
+      level.spawn,
+    );
+    expect(Object.keys(objects)).not.toContain('unknown-object');
+    expect(objects['mature-tree']?.position).toEqual({
+      x: -5,
+      y: 0,
+      z: -2,
+    });
   });
 });

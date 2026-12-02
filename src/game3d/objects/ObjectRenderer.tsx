@@ -6,6 +6,13 @@ import type {
 } from '../../shared';
 import { useGameSelector } from '../bridge';
 import { CONTROLS } from '../config/controls';
+import { getLevelVisualDef } from '../levels';
+import {
+  getKnownLevelObjects,
+  getSafeWorldPosition,
+  getSafeTimelineEra,
+  isFiniteWorldPosition,
+} from '../systems/stateValidation';
 import {
   BridgeView,
   ChronoAnchorView,
@@ -56,30 +63,70 @@ export const ObjectRenderer = memo(function ObjectRenderer({
   onHoverChange,
   onInspectClick,
 }: ObjectRendererProps) {
-  const objects = useGameSelector((s) => s?.level.objects ?? null);
-  const energyWells = useGameSelector((s) => s?.level.energyWells ?? null);
-  const activeEra = useGameSelector((s) => s?.timeline.activeEra ?? 'PAST');
-  const nearbyObjectId = useGameSelector((s) => s?.player.nearbyObjectId ?? null);
+  const levelId = useGameSelector((s) => s?.level?.levelId ?? null);
+  const visualDef = getLevelVisualDef(levelId);
+  const objects = useGameSelector((s) => s?.level?.objects ?? null);
+  const energyWells = useGameSelector((s) => s?.level?.energyWells ?? null);
+  const activeEra = getSafeTimelineEra(
+    useGameSelector((s) => s?.timeline?.activeEra),
+  );
+  const nearbyObjectId = useGameSelector((s) => s?.player?.nearbyObjectId ?? null);
   const highlightedObjectId = useGameSelector(
     (s) => s?.tutorial?.highlightedObjectId ?? null,
   );
   const effectiveFocusedId = focusedId !== undefined ? focusedId : nearbyObjectId;
 
   const objectList = useMemo(
-    () => (objects ? Object.values(objects) : []),
-    [objects],
+    () => Object.values(getKnownLevelObjects(objects, visualDef)),
+    [objects, visualDef],
   );
 
   const visibleWells = useMemo(
     () =>
-      energyWells
-        ? energyWells.filter((well) => well.era === activeEra && !well.consumed)
+      Array.isArray(energyWells)
+        ? energyWells.flatMap((well) => {
+            const visualObject = visualDef.objects.find(
+              (object) => object.id === well?.id && object.type === 'ENERGY_WELL',
+            );
+            if (
+              !visualObject ||
+              well.era !== activeEra ||
+              well.consumed ||
+              !isFiniteWorldPosition(well.position)
+            ) {
+              return [];
+            }
+            return [
+              {
+                ...well,
+                position: getSafeWorldPosition(
+                  well.position,
+                  visualObject.position,
+                  visualDef.bounds,
+                ),
+              },
+            ];
+          })
         : [],
-    [energyWells, activeEra],
+    [energyWells, activeEra, visualDef],
   );
   const energyWellIds = useMemo(
-    () => new Set(energyWells?.map((well) => well.id) ?? []),
-    [energyWells],
+    () =>
+      new Set(
+        Array.isArray(energyWells)
+          ? energyWells
+              .filter(
+                (well) =>
+                  well &&
+                  visualDef.objects.some(
+                    (object) =>
+                      object.id === well.id && object.type === 'ENERGY_WELL',
+                  ),
+              )
+              .map((well) => well.id)
+          : [],
+      ),
+    [energyWells, visualDef],
   );
 
   if (!objects) {
@@ -89,8 +136,11 @@ export const ObjectRenderer = memo(function ObjectRenderer({
   return (
     <group name="state-driven-object-renderer">
       {objectList.map((obj) => {
-        const eraState = obj.statesByEra[activeEra];
-        if (!eraState.isVisible || (obj.type === 'ENERGY_WELL' && energyWellIds.has(obj.id))) {
+        const eraState = obj.statesByEra?.[activeEra];
+        if (
+          !eraState?.isVisible ||
+          (obj.type === 'ENERGY_WELL' && energyWellIds.has(obj.id))
+        ) {
           return null;
         }
 

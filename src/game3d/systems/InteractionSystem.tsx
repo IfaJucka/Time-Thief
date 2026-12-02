@@ -4,7 +4,13 @@ import type * as THREE from 'three';
 import type { BridgeCommandResponse } from '../../bridge';
 import { useGame3DBridge, useGameSelector } from '../bridge';
 import { CONTROLS } from '../config/controls';
+import { getLevelVisualDef } from '../levels';
 import { ObjectRenderer } from '../objects';
+import {
+  getKnownLevelObjects,
+  getSafeTimelineEra,
+  isFiniteWorldPosition,
+} from './stateValidation';
 import {
   selectInteractionTarget,
   type InteractionTarget,
@@ -87,7 +93,7 @@ export function InteractionSystem({
   // Proximity detection inside useFrame (only updates React/bridge when target changes)
   useFrame(() => {
     const state = bridge.getState();
-    if (!state || state.screen !== 'PLAYING') {
+    if (!state?.level || !state.timeline || state.screen !== 'PLAYING') {
       if (lastFocusedKeyRef.current !== null) {
         lastFocusedKeyRef.current = null;
         currentTargetRef.current = null;
@@ -101,11 +107,39 @@ export function InteractionSystem({
     }
 
     const p = playerPositionRef.current;
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) {
+      currentTargetRef.current = null;
+      if (lastFocusedKeyRef.current !== null) {
+        lastFocusedKeyRef.current = null;
+        setFocusedId(null);
+      }
+      if (lastDispatchedFocusObjectIdRef.current !== null && bridge.isReady()) {
+        lastDispatchedFocusObjectIdRef.current = null;
+        bridge.dispatchCommand({ type: 'FOCUS_OBJECT', targetObjectId: null });
+      }
+      return;
+    }
+    const visualDef = getLevelVisualDef(state.level.levelId);
+    const activeEra = getSafeTimelineEra(state.timeline.activeEra);
+    const objects = getKnownLevelObjects(state.level.objects, visualDef);
+    const wells = Array.isArray(state.level.energyWells)
+      ? state.level.energyWells.filter(
+          (well) =>
+            Boolean(well) &&
+            typeof well.id === 'string' &&
+            well.era === activeEra &&
+            visualDef.objects.some(
+              (object) =>
+                object.id === well.id && object.type === 'ENERGY_WELL',
+            ) &&
+            isFiniteWorldPosition(well.position),
+        )
+      : [];
     const target = selectInteractionTarget(
       { x: p.x, y: p.y, z: p.z },
-      state.level.objects,
-      state.level.energyWells,
-      state.timeline.activeEra,
+      objects,
+      wells,
+      activeEra,
     );
 
     currentTargetRef.current = target;
@@ -151,7 +185,7 @@ export function InteractionSystem({
       }
 
       const state = bridge.getState();
-      if (!state) {
+      if (!state?.level || !state.timeline) {
         return;
       }
 
@@ -159,7 +193,7 @@ export function InteractionSystem({
         const res = bridge.requestChronoAction({
           action: 'EXTRACT_TIME',
           targetObjectId: target.id,
-          era: state.timeline.activeEra,
+          era: getSafeTimelineEra(state.timeline.activeEra),
         });
         handleResponse(target.id, res);
       } else if (
@@ -169,7 +203,7 @@ export function InteractionSystem({
         const res = bridge.requestChronoAction({
           action: 'TRANSFER_TIME',
           targetObjectId: target.id,
-          era: state.timeline.activeEra,
+          era: getSafeTimelineEra(state.timeline.activeEra),
         });
         handleResponse(target.id, res);
       } else if (event.code === CONTROLS.ACTIVATE.code) {

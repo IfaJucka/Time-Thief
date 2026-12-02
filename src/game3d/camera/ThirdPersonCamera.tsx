@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { WorldPosition } from '../../shared';
+import { isFiniteWorldPosition } from '../systems/stateValidation';
 
 export interface ThirdPersonCameraProps {
   target?: [number, number, number];
@@ -107,6 +108,11 @@ export function ThirdPersonCamera({
       }
     };
 
+    const handleBlur = () => {
+      draggingRef.current = false;
+      activePointerIdRef.current = null;
+    };
+
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
       distanceRef.current = THREE.MathUtils.clamp(
@@ -120,6 +126,7 @@ export function ThirdPersonCamera({
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
+    window.addEventListener('blur', handleBlur);
     domElement.addEventListener('wheel', handleWheel, { passive: false });
 
     return () => {
@@ -127,6 +134,7 @@ export function ThirdPersonCamera({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
+      window.removeEventListener('blur', handleBlur);
       domElement.removeEventListener('wheel', handleWheel);
     };
   }, [gl, maxDistance, maxPolarAngle, minDistance, minPolarAngle]);
@@ -135,20 +143,25 @@ export function ThirdPersonCamera({
     const dt = Math.min(delta, 0.05);
     const followSmooth = 1 - Math.exp(-10 * dt);
 
-    if (focusPosition) {
+    if (isFiniteWorldPosition(focusPosition)) {
       desiredPivotVec.current.set(
         focusPosition.x,
         focusPosition.y + 0.9,
         focusPosition.z,
       );
-    } else if (followTargetRef) {
+    } else if (
+      followTargetRef &&
+      isFiniteWorldPosition(followTargetRef.current)
+    ) {
       desiredPivotVec.current.set(
         followTargetRef.current.x,
         followTargetRef.current.y + FOLLOW_HEIGHT_OFFSET,
         followTargetRef.current.z,
       );
-    } else {
+    } else if (target.every((value) => Number.isFinite(value))) {
       desiredPivotVec.current.set(target[0], target[1], target[2]);
+    } else {
+      desiredPivotVec.current.set(0, FOLLOW_HEIGHT_OFFSET, 0);
     }
 
     smoothedPivotRef.current.lerp(desiredPivotVec.current, followSmooth);

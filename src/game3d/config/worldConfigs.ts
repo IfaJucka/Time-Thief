@@ -1,5 +1,6 @@
 import type { TimelineEra, WorldId } from '../../shared';
 import { DARK_CHRONO_COLORS } from '../../shared';
+import { getSafeTimelineEra } from '../systems/stateValidation';
 
 export interface EraVisualConfig {
   backgroundColor: string;
@@ -331,7 +332,6 @@ export function getEraVisualConfig(
     worldId && worldId in WORLD_ERA_VISUAL_CONFIGS
       ? (worldId as WorldId)
       : 'world-1';
-  const safeEra: TimelineEra =
-    era === 'PAST' || era === 'PRESENT' || era === 'FUTURE' ? era : 'PAST';
+  const safeEra = getSafeTimelineEra(era);
   return WORLD_ERA_VISUAL_CONFIGS[safeWorld][safeEra];
 }

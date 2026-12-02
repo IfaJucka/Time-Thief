@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import {
+  Component,
+  useEffect,
+  useMemo,
+  useRef,
+  type ErrorInfo,
+  type ReactNode,
+} from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { DARK_CHRONO_COLORS } from '../../shared';
@@ -18,10 +25,66 @@ import { LEVEL_VISUAL_DEFS } from '../levels';
 import { PlayerController } from '../player/PlayerController';
 import { requestGuidedCrossing } from '../systems/guidedCrossing';
 import { InteractionSystem } from '../systems/InteractionSystem';
+import { isFiniteWorldPosition } from '../systems/stateValidation';
 
 export interface GameCanvasProps {
   bridge?: Game3DBridge;
   children?: ReactNode;
+}
+
+interface SceneErrorBoundaryState {
+  hasError: boolean;
+}
+
+class SceneErrorBoundary extends Component<
+  { children: ReactNode },
+  SceneErrorBoundaryState
+> {
+  state: SceneErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): SceneErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, _errorInfo: ErrorInfo): void {
+    console.error('[GameCanvas] 3D scene failed; showing safe fallback.', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <>
+          <color attach="background" args={[DARK_CHRONO_COLORS.MAIN_BACKGROUND]} />
+          <ambientLight intensity={0.35} color={DARK_CHRONO_COLORS.MOON_SILVER} />
+        </>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function WebGLContextLifecycle() {
+  const { gl } = useThree();
+
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      console.warn('[GameCanvas] WebGL context lost; waiting for restoration.');
+    };
+    const handleContextRestored = () => {
+      console.info('[GameCanvas] WebGL context restored.');
+    };
+
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+    return () => {
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+    };
+  }, [gl]);
+
+  return null;
 }
 
 function isEditableElementFocused(): boolean {
@@ -67,7 +130,7 @@ function DevShortcuts({ enabled }: { enabled: boolean }) {
           bridge.advanceTutorial();
         }
       } else if (event.key === '[' || event.key === ']') {
-        const currentLevelId = bridge.getState()?.level.levelId;
+        const currentLevelId = bridge.getState()?.level?.levelId;
         const currentIndex = LEVEL_VISUAL_DEFS.findIndex(
           (level) => level.id === currentLevelId,
         );
@@ -94,13 +157,14 @@ function DevShortcuts({ enabled }: { enabled: boolean }) {
 
 function DevRendererStatsLogger({ enabled }: { enabled: boolean }) {
   const { gl } = useThree();
-  const loggedRef = useRef(false);
+  const levelId = useGameSelector((s) => s?.level?.levelId ?? null);
+  const loggedLevelIdRef = useRef<string | null>(null);
 
   useFrame(() => {
-    if (!enabled || loggedRef.current) {
+    if (!enabled || !levelId || loggedLevelIdRef.current === levelId) {
       return;
     }
-    loggedRef.current = true;
+    loggedLevelIdRef.current = levelId;
     const { calls, triangles } = gl.info.render;
     console.info(
       `[GameCanvas][DEV] renderer.info.render -> calls: ${calls}, triangles: ${triangles}`,
@@ -119,9 +183,12 @@ function GameSceneContent({
 }) {
   const bridge = useGame3DBridge();
   const sessionState = useGameSelector((s) => s);
-  const focusPosition = useGameSelector(
+  const rawFocusPosition = useGameSelector(
     (s) => s?.tutorial?.cameraFocusPosition ?? null,
   );
+  const focusPosition = isFiniteWorldPosition(rawFocusPosition)
+    ? rawFocusPosition
+    : null;
   const warnedUnavailableRef = useRef(false);
 
   const playerPositionRef = useRef(
@@ -209,11 +276,14 @@ export function GameCanvas({ bridge, children }: GameCanvasProps) {
       camera={{ fov: 50, near: 0.1, far: 150, position: [-14, 5.5, 9] }}
       style={{ width: '100%', height: '100%', display: 'block' }}
     >
-      <Game3DBridgeProvider bridge={activeBridge}>
-        <GameSceneContent hasExternalBridge={Boolean(bridge)}>
-          {children}
-        </GameSceneContent>
-      </Game3DBridgeProvider>
+      <SceneErrorBoundary>
+        <Game3DBridgeProvider bridge={activeBridge}>
+          <WebGLContextLifecycle />
+          <GameSceneContent hasExternalBridge={Boolean(bridge)}>
+            {children}
+          </GameSceneContent>
+        </Game3DBridgeProvider>
+      </SceneErrorBoundary>
     </Canvas>
   );
 }

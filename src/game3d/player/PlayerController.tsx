@@ -20,6 +20,12 @@ import {
   buildGuidedCrossingPath,
   subscribeGuidedCrossingRequests,
 } from '../systems/guidedCrossing';
+import {
+  getKnownLevelObjects,
+  getSafeTimelineEra,
+  getSafeWorldPosition,
+  isFiniteWorldPosition,
+} from '../systems/stateValidation';
 import { PlayerModel } from './PlayerModel';
 import { usePlayerInput } from './usePlayerInput';
 
@@ -41,6 +47,21 @@ function shortestAngleLerp(current: number, target: number, alpha: number): numb
   return current + diff * alpha;
 }
 
+function getSafeWestBank(
+  state: GameSessionState,
+  visualDef: ReturnType<typeof getLevelVisualDef>,
+): WorldPosition {
+  return getSafeWorldPosition(
+    state?.level?.layout?.safeWestBankAnchor,
+    {
+      x: visualDef.bounds.minX + 3,
+      y: visualDef.spawn.y,
+      z: visualDef.spawn.z,
+    },
+    visualDef.bounds,
+  );
+}
+
 /**
  * Third-person camera-relative player locomotion with custom 2D sliding collisions,
  * safe era-switch relocation, GuidedCrossing auto-walk, and ~10 Hz position sync.
@@ -55,11 +76,16 @@ export function PlayerController({
   const inputRef = usePlayerInput();
 
   const screen = useGameSelector((s) => s?.screen ?? 'MENU');
-  const levelId = useGameSelector((s) => s?.level.levelId ?? null);
+  const levelId = useGameSelector((s) => s?.level?.levelId ?? null);
   const visualDef = getLevelVisualDef(levelId);
-  const startedAtMs = useGameSelector((s) => s?.progress.startedAtMs ?? 0);
+  const startedAtMs = useGameSelector((s) => s?.progress?.startedAtMs ?? 0);
   const playerSpawn = useGameSelector(
-    (s) =>     s?.level.layout.playerSpawn ?? visualDef.spawn,
+    (s) =>
+      getSafeWorldPosition(
+        s?.level?.layout?.playerSpawn,
+        visualDef.spawn,
+        visualDef.bounds,
+      ),
     (a, b) => a.x === b.x && a.y === b.y && a.z === b.z,
   );
 
@@ -85,27 +111,48 @@ export function PlayerController({
   });
 
   const applyTransform = (pos: WorldPosition, rotationY: number) => {
-    playerPositionRef.current.set(pos.x, pos.y, pos.z);
-    rotationYRef.current = rotationY;
+    const safePos = getSafeWorldPosition(pos, visualDef.spawn, visualDef.bounds);
+    const safeRotation = Number.isFinite(rotationY) ? rotationY : 0;
+    playerPositionRef.current.set(safePos.x, safePos.y, safePos.z);
+    rotationYRef.current = safeRotation;
     if (playerGroupRef.current) {
-      playerGroupRef.current.position.set(pos.x, pos.y, pos.z);
-      playerGroupRef.current.rotation.y = rotationY;
+      playerGroupRef.current.position.set(safePos.x, safePos.y, safePos.z);
+      playerGroupRef.current.rotation.y = safeRotation;
     }
   };
 
   const followAuthoritativePosition = (state: GameSessionState) => {
-    const logicPos = state.player.position;
+    if (!state?.player) {
+      return false;
+    }
+    const logicPos = getSafeWorldPosition(
+      state.player.position,
+      visualDef.spawn,
+      visualDef.bounds,
+    );
+    if (!isFiniteWorldPosition(playerPositionRef.current)) {
+      applyTransform(logicPos, state.player.rotationY);
+      isMovingRef.current = false;
+      positionSyncRef.current.reset(logicPos, rotationYRef.current);
+      return true;
+    }
     const delta = Math.hypot(
       logicPos.x - playerPositionRef.current.x,
       logicPos.z - playerPositionRef.current.z,
     );
-    if (delta <= 0.75 || (isMovingRef.current && state.player.isMoving)) {
+    if (
+      delta <= 0.75 ||
+      (isMovingRef.current && Boolean(state.player.isMoving))
+    ) {
       return false;
     }
 
-    applyTransform(logicPos, state.player.rotationY);
+    const rotationY = Number.isFinite(state.player.rotationY)
+      ? state.player.rotationY
+      : 0;
+    applyTransform(logicPos, rotationY);
     isMovingRef.current = false;
-    positionSyncRef.current.reset(logicPos, state.player.rotationY);
+    positionSyncRef.current.reset(logicPos, rotationY);
     return true;
   };
 
@@ -116,27 +163,28 @@ export function PlayerController({
         return;
       }
       const state = bridge.getState();
-      if (!state) {
+      if (!state?.level || !state.timeline) {
         console.warn('[GuidedCrossing] Cannot cross: GameSessionState is unavailable.');
         return;
       }
 
-      const activeEra = state.timeline.activeEra;
+      const activeEra = getSafeTimelineEra(state.timeline.activeEra);
+      const objects = getKnownLevelObjects(state.level.objects, visualDef);
       const bridgeObj =
-        state.level.objects['river-bridge'] ??
-        Object.values(state.level.objects).find((obj) => obj.type === 'BRIDGE');
+        objects['river-bridge'] ??
+        Object.values(objects).find((obj) => obj.type === 'BRIDGE');
       const walkableFeature = visualDef.terrainFeatures?.find(
         (feature) =>
           Boolean(
             feature.stateObjectId &&
-              state.level.objects[feature.stateObjectId]?.statesByEra[activeEra]
+              objects[feature.stateObjectId]?.statesByEra[activeEra]
                 .isWalkable,
           ),
       );
       const isWalkable =
         Boolean(bridgeObj?.statesByEra[activeEra].isWalkable) ||
         Boolean(walkableFeature) ||
-        Object.values(state.level.objects).some(
+        Object.values(objects).some(
           (obj) =>
             (obj.type === 'PLATFORM' || obj.type === 'RIVER') &&
             obj.statesByEra[activeEra].isWalkable,
@@ -149,30 +197,44 @@ export function PlayerController({
         return;
       }
 
+      const safeWestBank = getSafeWorldPosition(
+        state.level.layout?.safeWestBankAnchor,
+        {
+          x: visualDef.bounds.minX + 3,
+          y: visualDef.spawn.y,
+          z: visualDef.spawn.z,
+        },
+        visualDef.bounds,
+      );
+      const safeEastBank = getSafeWorldPosition(
+        state.level.layout?.safeEastBankAnchor,
+        {
+          x: visualDef.bounds.maxX - 3,
+          y: visualDef.spawn.y,
+          z: visualDef.spawn.z,
+        },
+        visualDef.bounds,
+      );
       const bridgeRect = walkableFeature?.walkableBounds ?? {
         minX: Math.min(
-          state.level.layout.safeWestBankAnchor.x,
-          state.level.layout.safeEastBankAnchor.x,
+          safeWestBank.x,
+          safeEastBank.x,
         ),
         maxX: Math.max(
-          state.level.layout.safeWestBankAnchor.x,
-          state.level.layout.safeEastBankAnchor.x,
+          safeWestBank.x,
+          safeEastBank.x,
         ),
         minZ:
-          (state.level.layout.safeWestBankAnchor.z +
-            state.level.layout.safeEastBankAnchor.z) *
-            0.5 -
+          (safeWestBank.z + safeEastBank.z) * 0.5 -
           1.6,
         maxZ:
-          (state.level.layout.safeWestBankAnchor.z +
-            state.level.layout.safeEastBankAnchor.z) *
-            0.5 +
+          (safeWestBank.z + safeEastBank.z) * 0.5 +
           1.6,
       };
       collidersRef.current = buildColliders(state, visualDef);
       const path = buildGuidedCrossingPath(
-        state.level.layout.safeWestBankAnchor,
-        state.level.layout.safeEastBankAnchor,
+        safeWestBank,
+        safeEastBank,
         bridgeRect,
       );
 
@@ -221,6 +283,9 @@ export function PlayerController({
       followAuthoritativePosition(state);
     },
     onTimelineChanged: (_event, state) => {
+      if (!state?.level) {
+        return;
+      }
       const nextColliders = buildColliders(state, visualDef);
       collidersRef.current = nextColliders;
 
@@ -246,7 +311,7 @@ export function PlayerController({
           nextColliders,
           visualDef.playerRadius,
           visualDef.bounds,
-          state.level.layout.safeWestBankAnchor,
+          getSafeWestBank(state, visualDef),
         );
         applyTransform(safe, rotationYRef.current);
         isMovingRef.current = false;
@@ -254,6 +319,9 @@ export function PlayerController({
       }
     },
     onObjectStateChanged: (_event, state) => {
+      if (!state?.level) {
+        return;
+      }
       const nextColliders = buildColliders(state, visualDef);
       collidersRef.current = nextColliders;
 
@@ -280,7 +348,7 @@ export function PlayerController({
           nextColliders,
           visualDef.playerRadius,
           visualDef.bounds,
-          state.level.layout.safeWestBankAnchor,
+          getSafeWestBank(state, visualDef),
         );
         applyTransform(safe, rotationYRef.current);
         isMovingRef.current = false;
