@@ -51,12 +51,12 @@ export function InteractionSystem({
   const screen = useGameSelector((s) => s?.screen ?? 'MENU');
 
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [rejectedTarget, setRejectedTarget] = useState<{
     id: string;
     untilMs: number;
   } | null>(null);
 
+  const hoveredIdRef = useRef<string | null>(null);
   const currentTargetRef = useRef<InteractionTarget | null>(null);
   const lastFocusedKeyRef = useRef<string | null>(null);
   const lastDispatchedFocusObjectIdRef = useRef<string | null>(null);
@@ -82,16 +82,24 @@ export function InteractionSystem({
     };
   }, [rejectedTarget]);
 
-  // Manage pointer cursor on hover
-  useEffect(() => {
-    if (typeof document === 'undefined') {
+  // Update cursor directly via ref to avoid re-rendering 3D objects on pointer hover
+  const handleHoverChange = useCallback((nextId: string | null) => {
+    if (hoveredIdRef.current === nextId) {
       return;
     }
-    document.body.style.cursor = hoveredId ? 'pointer' : 'auto';
+    hoveredIdRef.current = nextId;
+    if (typeof document !== 'undefined') {
+      document.body.style.cursor = nextId ? 'pointer' : 'auto';
+    }
+  }, []);
+
+  useEffect(() => {
     return () => {
-      document.body.style.cursor = 'auto';
+      if (typeof document !== 'undefined') {
+        document.body.style.cursor = 'auto';
+      }
     };
-  }, [hoveredId]);
+  }, []);
 
   // Proximity detection inside useFrame (only updates React/bridge when target changes)
   useFrame(() => {
@@ -125,19 +133,21 @@ export function InteractionSystem({
     const visualDef = getLevelVisualDef(state.level.levelId);
     const activeEra = getSafeTimelineEra(state.timeline.activeEra);
     const objects = getKnownLevelObjects(state.level.objects, visualDef);
-    const wells = Array.isArray(state.level.energyWells)
-      ? state.level.energyWells.filter(
-          (well) =>
-            Boolean(well) &&
-            typeof well.id === 'string' &&
-            well.era === activeEra &&
-            visualDef.objects.some(
-              (object) =>
-                object.id === well.id && object.type === 'ENERGY_WELL',
-            ) &&
-            isFiniteWorldPosition(well.position),
-        )
-      : [];
+    const wells =
+      Array.isArray(state.level.energyWells) &&
+      state.level.energyWells.length > 0
+        ? state.level.energyWells.filter(
+            (well) =>
+              Boolean(well) &&
+              typeof well.id === 'string' &&
+              well.era === activeEra &&
+              visualDef.objects.some(
+                (object) =>
+                  object.id === well.id && object.type === 'ENERGY_WELL',
+              ) &&
+              isFiniteWorldPosition(well.position),
+          )
+        : [];
     const target = selectInteractionTarget(
       { x: p.x, y: p.y, z: p.z },
       objects,
@@ -245,9 +255,8 @@ export function InteractionSystem({
   return (
     <ObjectRenderer
       focusedId={focusedId}
-      hoveredId={hoveredId}
       rejectedTarget={rejectedTarget}
-      onHoverChange={setHoveredId}
+      onHoverChange={handleHoverChange}
       onInspectClick={handleInspectClick}
       quality={quality}
     />

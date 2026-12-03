@@ -214,6 +214,7 @@ function InteractiveWrapper({
         <Html
           position={[0, flags.hintHeight ?? 2.3, 0]}
           center
+          zIndexRange={[10, 0]}
           style={{ pointerEvents: 'none' }}
         >
           <div
@@ -354,7 +355,7 @@ export function TreeView({
           era={era}
           growth={growth}
           quality={quality}
-          highlighted={flags.isFocused || flags.isHovered || flags.isTutorialHighlighted}
+          highlighted={flags.isFocused || flags.isTutorialHighlighted}
           showRootBridge={growth === 'GIANT_TREE_ROOT_BRIDGE'}
           showFruit={growth === 'MATURE_TREE'}
         />
@@ -476,6 +477,7 @@ export function SeedPlotView({
       });
       mesh.count = cubes.length;
       mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
     };
     place(planterRef.current, [
       [0, 0.28, -0.58, 1.35, 0.34, 0.24],
@@ -581,15 +583,18 @@ export function SeedPlotView({
         args={[resources.unitGeom, planterMaterial, 4]}
         castShadow
         receiveShadow
+        frustumCulled={false}
       />
       <instancedMesh
         ref={postRef}
         args={[resources.unitGeom, planterMaterial, 4]}
         castShadow
+        frustumCulled={false}
       />
       <instancedMesh
         ref={runeRef}
         args={[resources.unitGeom, resources.runeMat, 4]}
+        frustumCulled={false}
       />
       <mesh
         ref={ringRef}
@@ -601,6 +606,8 @@ export function SeedPlotView({
       <instancedMesh
         ref={sparkleRef}
         args={[resources.unitGeom, resources.runeMat, 10]}
+        frustumCulled={false}
+        raycast={() => undefined}
       />
       <mesh
         ref={seedRef}
@@ -655,18 +662,22 @@ export function BridgeView({
   era,
   flags,
   quality,
+  forceTraversable = false,
 }: {
   obj: WorldObject;
   eraState: EraObjectState;
   era: TimelineEra;
   flags: ObjectVisualFlags;
   quality: QualityTier;
+  forceTraversable?: boolean;
 }) {
   const rootSpanRef = useRef<THREE.Group>(null);
   const brokenGroupRef = useRef<THREE.Group>(null);
 
   const isTraversable =
-    eraState.isWalkable || eraState.bridgeState === 'TRAVERSABLE_ROOTS';
+    forceTraversable ||
+    eraState.isWalkable ||
+    eraState.bridgeState === 'TRAVERSABLE_ROOTS';
   const rootDeckMaterial = useProceduralMaterial(
     'wood',
     '#C4A5E8',

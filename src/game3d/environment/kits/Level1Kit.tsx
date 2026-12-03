@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LEVEL1_LAYOUT_CONFIG } from '../../config/level1Layout';
@@ -9,6 +9,10 @@ import { TimeProps } from './TimeProps';
 import { getLevel1TerrainHeight } from './terrainHeight';
 import { VoxelTreeScatter } from '../../objects/VoxelTrees';
 import type { WorldKitProps } from './types';
+
+const NO_RAYCAST: THREE.Object3D['raycast'] = () => undefined;
+const SHARED_INSTANCE_TRANSFORM = new THREE.Object3D();
+const EMPTY_OBJECT_POSITIONS: readonly { x: number; y: number; z: number }[] = [];
 
 interface InstanceSpec {
   position: readonly [number, number, number];
@@ -53,26 +57,26 @@ function applyInstances(
   if (!mesh) {
     return;
   }
-  const dummy = new THREE.Object3D();
   items.forEach((item, idx) => {
-    dummy.position.set(
+    SHARED_INSTANCE_TRANSFORM.position.set(
       item.position[0],
       item.position[1] + yOffset + getLevel1TerrainHeight(item.position[0], item.position[2]),
       item.position[2],
     );
-    dummy.rotation.set(0, item.rotationY, 0);
-    dummy.scale.setScalar(item.scale);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(idx, dummy.matrix);
+    SHARED_INSTANCE_TRANSFORM.rotation.set(0, item.rotationY, 0);
+    SHARED_INSTANCE_TRANSFORM.scale.setScalar(item.scale);
+    SHARED_INSTANCE_TRANSFORM.updateMatrix();
+    mesh.setMatrixAt(idx, SHARED_INSTANCE_TRANSFORM.matrix);
   });
   mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
 }
 
 /**
  * Reusable World 1 / Level 1 environment kit for The Broken Bridge across
  * PAST (1920), PRESENT (2026), and FUTURE (2126), sharing identical coordinates.
  */
-export function Level1Kit({
+export const Level1Kit = memo(function Level1Kit({
   era,
   visualConfig,
   level,
@@ -218,7 +222,7 @@ export function Level1Kit({
   return (
     <group name="world-1-level-1-kit">
       {/* Deep chasm bed beneath river & ground */}
-      <mesh position={[0, -0.8, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh position={[0, -0.8, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow raycast={NO_RAYCAST}>
         <planeGeometry args={[totalWidth + 24, totalDepth + 24]} />
         <primitive object={terrainMaterial} attach="material" />
       </mesh>
@@ -242,7 +246,7 @@ export function Level1Kit({
       />
       <VoxelTreeScatter
         bounds={worldBounds}
-        objects={Object.values(level.objects).map((object) => object.position)}
+        objects={EMPTY_OBJECT_POSITIONS}
         era={era}
         quality={quality}
         fixedSites={fixedTreeSites}
@@ -253,6 +257,7 @@ export function Level1Kit({
         position={[riverCenterX, -0.32, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
+        raycast={NO_RAYCAST}
       >
         <planeGeometry args={[riverWidth, totalDepth + 12]} />
         <primitive object={waterMaterial} attach="material" />
@@ -263,6 +268,7 @@ export function Level1Kit({
         material={resources.waterRippleMat}
         position={[riverCenterX, -0.22, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
+        raycast={NO_RAYCAST}
       />
 
       {/* Era-specific bridge abutment markers on banks (non-solid visual framing) */}
@@ -295,8 +301,10 @@ export function Level1Kit({
       <instancedMesh
         ref={rockMeshRef}
         args={[resources.rockGeom, resources.rockMat, ROCK_INSTANCES.length]}
-        castShadow
+        castShadow={quality !== 'low'}
         receiveShadow
+        frustumCulled={false}
+        raycast={NO_RAYCAST}
       />
 
       {/* Future overgrown crystal flora (shown in FUTURE era) */}
@@ -304,9 +312,11 @@ export function Level1Kit({
         <instancedMesh
           ref={crystalMeshRef}
           args={[resources.crystalGeom, resources.crystalMat, CRYSTAL_INSTANCES.length]}
-          castShadow
+          castShadow={quality !== 'low'}
+          frustumCulled={false}
+          raycast={NO_RAYCAST}
         />
       )}
     </group>
   );
-}
+});

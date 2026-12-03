@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { LevelState, WorldPosition } from '../../../shared';
 import type { LevelVisualBounds } from '../../levels';
@@ -6,6 +6,9 @@ import { useProceduralMaterial } from '../../materials/proceduralTextures';
 import type { EraVisualConfig } from '../../config/worldConfigs';
 import type { QualityTier } from '../../config/quality';
 import { getLevel1TerrainHeight } from './terrainHeight';
+
+const NO_RAYCAST: THREE.Object3D['raycast'] = () => undefined;
+const SHARED_TERRAIN_TRANSFORM = new THREE.Object3D();
 
 export function getGeneralTerrainHeight(
   x: number,
@@ -19,7 +22,7 @@ export function getGeneralTerrainHeight(
   return Math.round(noise * 2);
 }
 
-export function VoxelTerrain({
+export const VoxelTerrain = memo(function VoxelTerrain({
   bounds,
   level,
   visualConfig,
@@ -73,13 +76,23 @@ export function VoxelTerrain({
     Math.ceil(bounds.maxZ - bounds.minZ) *
     3;
 
+  const objectPositionsKey = useMemo(
+    () =>
+      levelOne
+        ? 'level-1'
+        : Object.values(level.objects)
+            .map((o) => `${o.position.x},${o.position.z}`)
+            .join('|'),
+    [level.objects, levelOne],
+  );
+
   useEffect(() => {
     const mesh = meshRef.current;
     if (!mesh) return;
-    const transform = new THREE.Object3D();
     const positions: Array<{ x: number; z: number; height: number }> = [];
-    const objects = Object.values(level.objects);
-    const objectPositions = objects.map((object) => object.position);
+    const objectPositions = levelOne
+      ? []
+      : Object.values(level.objects).map((object) => object.position);
     const firstX = Math.ceil(bounds.minX) + 0.5;
     const lastX = Math.floor(bounds.maxX) - 0.5;
     const firstZ = Math.ceil(bounds.minZ) + 0.5;
@@ -105,44 +118,50 @@ export function VoxelTerrain({
     let instance = 0;
     for (const point of positions) {
       for (let layer = -1; layer <= point.height - 1; layer += 1) {
-        transform.position.set(point.x, layer + 0.5, point.z);
-        transform.updateMatrix();
-        mesh.setMatrixAt(instance, transform.matrix);
+        SHARED_TERRAIN_TRANSFORM.position.set(point.x, layer + 0.5, point.z);
+        SHARED_TERRAIN_TRANSFORM.updateMatrix();
+        mesh.setMatrixAt(instance, SHARED_TERRAIN_TRANSFORM.matrix);
         instance += 1;
       }
     }
     mesh.count = instance;
     mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     bounds.maxX,
     bounds.maxZ,
     bounds.minX,
     bounds.minZ,
-    level.objects,
     levelOne,
+    objectPositionsKey,
     riverCenterX,
     riverWidth,
   ]);
 
   useEffect(() => () => geometry.dispose(), [geometry]);
 
-  const blockMaterials = [
-    sideMaterial,
-    sideMaterial,
-    topMaterial,
-    sideMaterial,
-    sideMaterial,
-    sideMaterial,
-  ];
+  const blockMaterials = useMemo(
+    () => [
+      sideMaterial,
+      sideMaterial,
+      topMaterial,
+      sideMaterial,
+      sideMaterial,
+      sideMaterial,
+    ],
+    [sideMaterial, topMaterial],
+  );
 
   return (
     <instancedMesh
       ref={meshRef}
       args={[geometry, blockMaterials, capacity]}
-      castShadow
+      castShadow={false}
       receiveShadow
-      frustumCulled
+      frustumCulled={false}
+      raycast={NO_RAYCAST}
       name={`voxel-terrain-${quality}`}
     />
   );
-}
+});

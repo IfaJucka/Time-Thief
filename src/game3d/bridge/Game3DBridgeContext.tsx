@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -82,7 +83,12 @@ export function useGameSelector<T>(
     lastSelected: undefined as unknown as T,
   });
 
-  const getSnapshot = (): T => {
+  const subscribe = useCallback(
+    (listener: () => void) => bridge.subscribeToState(listener),
+    [bridge],
+  );
+
+  const getSnapshot = useCallback((): T => {
     const nextState = bridge.getState();
     const cache = cacheRef.current;
 
@@ -100,9 +106,9 @@ export function useGameSelector<T>(
     cache.lastState = nextState;
     cache.lastSelected = nextSelected;
     return nextSelected;
-  };
+  }, [bridge]);
 
-  return useSyncExternalStore(bridge.subscribeToState, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /**
