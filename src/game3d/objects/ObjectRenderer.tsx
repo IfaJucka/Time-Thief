@@ -57,6 +57,53 @@ function formatWellHint(well: EnergyWellDefinition): string {
   return `${CONTROLS.ACTIVATE.label} Collect (+${well.rechargeAmount})`;
 }
 
+function areObjectsVisuallyEqual(
+  a: Record<string, WorldObject> | null,
+  b: Record<string, WorldObject> | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    const objA = a[key];
+    const objB = b[key];
+    if (!objA || !objB) return false;
+    for (const era of ['PAST', 'PRESENT', 'FUTURE'] as const) {
+      const sA = objA.statesByEra[era];
+      const sB = objB.statesByEra[era];
+      if (
+        sA.stateKey !== sB.stateKey ||
+        sA.isVisible !== sB.isVisible ||
+        sA.isWalkable !== sB.isWalkable ||
+        sA.canExtractTime !== sB.canExtractTime ||
+        sA.canReceiveTime !== sB.canReceiveTime ||
+        sA.treeGrowthState !== sB.treeGrowthState ||
+        sA.bridgeState !== sB.bridgeState ||
+        sA.anchorState !== sB.anchorState
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function areEnergyWellsEqual(
+  a: readonly EnergyWellDefinition[] | null,
+  b: readonly EnergyWellDefinition[] | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every(
+    (well, index) =>
+      well.id === b[index]!.id &&
+      well.era === b[index]!.era &&
+      well.consumed === b[index]!.consumed,
+  );
+}
+
 /**
  * Data-driven 3D renderer iterating GameSessionState.level.objects & energyWells
  * for the active timeline era. Renders only objects where EraObjectState.isVisible === true.
@@ -71,8 +118,14 @@ export const ObjectRenderer = memo(function ObjectRenderer({
 }: ObjectRendererProps) {
   const levelId = useGameSelector((s) => s?.level?.levelId ?? null);
   const visualDef = getLevelVisualDef(levelId);
-  const objects = useGameSelector((s) => s?.level?.objects ?? null);
-  const energyWells = useGameSelector((s) => s?.level?.energyWells ?? null);
+  const objects = useGameSelector(
+    (s) => s?.level?.objects ?? null,
+    areObjectsVisuallyEqual,
+  );
+  const energyWells = useGameSelector(
+    (s) => s?.level?.energyWells ?? null,
+    areEnergyWellsEqual,
+  );
   const activeEra = getSafeTimelineEra(
     useGameSelector((s) => s?.timeline?.activeEra),
   );
@@ -195,6 +248,10 @@ export const ObjectRenderer = memo(function ObjectRenderer({
                 era={activeEra}
                 flags={flags}
                 quality={quality}
+                forceTraversable={
+                  objects['seed-plot']?.statesByEra[activeEra]?.treeGrowthState ===
+                  'GIANT_TREE_ROOT_BRIDGE'
+                }
               />
             );
           case 'CHRONO_ANCHOR':

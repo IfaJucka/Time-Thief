@@ -30,6 +30,7 @@ export interface MainMenuProps {
   hasSavedProgress?: boolean;
   continueLevelId?: string;
   activeCharacterId?: CharacterId;
+  initialSubView?: 'menu' | 'worlds' | 'levels';
   onNewGame?: (response?: BridgeCommandResponse) => void;
   onContinue?: (response?: BridgeCommandResponse) => void;
   onPreviewWorld?: () => void;
@@ -46,6 +47,7 @@ export function MainMenu({
   hasSavedProgress = false,
   continueLevelId = MVP_LEVEL_ID,
   activeCharacterId = DEFAULT_CHARACTER_ID,
+  initialSubView = 'menu',
   onNewGame,
   onContinue,
   onPreviewWorld,
@@ -65,14 +67,18 @@ export function MainMenu({
   const [statusIsError, setStatusIsError] = useState(hasCorruptSave);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [overwriteConfirmOpen, setOverwriteConfirmOpen] = useState(false);
-  const [campaignSubView, setCampaignSubView] = useState<'menu' | 'worlds' | 'levels'>('menu');
+  const [campaignSubView, setCampaignSubView] = useState<'menu' | 'worlds' | 'levels'>(
+    initialSubView,
+  );
   const [selectedWorldId, setSelectedWorldId] = useState<WorldId>(WORLD_IDS[0]);
 
   const effectiveHasSave = hasSavedProgress || localSave.status === 'OK';
   const effectiveContinueLevelId =
     localSave.status === 'OK' ? localSave.data.currentLevelId : continueLevelId;
   const activeWorldProgress =
-    localSave.status === 'OK' ? localSave.data.progression : null;
+    localSave.status === 'OK'
+      ? localSave.data.progression
+      : uiAdapter?.getSessionState()?.worldProgress ?? null;
 
   const handleStartFlow = (
     levelId: string,

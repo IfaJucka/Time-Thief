@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { TimelineEra, WorldId } from '../../../shared';
@@ -7,6 +7,8 @@ import { useProceduralMaterial } from '../../materials/proceduralTextures';
 import type { LevelVisualBounds } from '../../levels';
 import { getLevel1TimePropPlacements, getWorldTimePropPlacements, type TimePropKind } from './timePropPlacement';
 import type { LevelState } from '../../../shared';
+
+const NO_RAYCAST: THREE.Object3D['raycast'] = () => undefined;
 
 type Surface = 'wood' | 'stone' | 'quartz' | 'leaf' | 'glow' | 'glass';
 type Animation = 'float' | 'sand' | null;
@@ -208,7 +210,7 @@ function buildBlocks(
   return blocks;
 }
 
-export function TimeProps({
+export const TimeProps = memo(function TimeProps({
   bounds,
   era,
   level,
@@ -227,11 +229,19 @@ export function TimeProps({
   const scratch = useMemo(() => new THREE.Object3D(), []);
   const dirtySurfaces = useMemo(() => new Uint8Array(SURFACES.length), []);
   const settings = getQualitySettings(quality);
-  const objectPositions = useMemo(
-    () => Object.values(level.objects).map((object) => object.position),
-    [level.objects],
+  const objectPositionsKey = useMemo(
+    () =>
+      levelOne
+        ? 'level-1'
+        : Object.values(level.objects)
+            .map((object) => `${object.position.x},${object.position.z}`)
+            .join('|'),
+    [level.objects, levelOne],
   );
   const placements = useMemo(() => {
+    const objectPositions = levelOne
+      ? []
+      : Object.values(level.objects).map((object) => object.position);
     const candidates = levelOne
       ? getLevel1TimePropPlacements(era)
       : getWorldTimePropPlacements(bounds, objectPositions, era);
@@ -239,7 +249,8 @@ export function TimeProps({
       ? settings.timePropCount
       : Math.min(settings.timePropCount, 3);
     return candidates.slice(0, maxSites);
-  }, [bounds, era, levelOne, objectPositions, settings.timePropCount, worldId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bounds, era, levelOne, objectPositionsKey, settings.timePropCount, worldId]);
   const blocks = useMemo(
     () => buildBlocks(worldId, era, placements),
     [era, placements, worldId],
@@ -288,21 +299,21 @@ export function TimeProps({
   const geometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
 
   useEffect(() => {
-    const dummy = new THREE.Object3D();
     blocksBySurface.forEach((surfaceBlocks, surfaceIndex) => {
       const mesh = meshesRef.current[surfaceIndex];
       if (!mesh) return;
       surfaceBlocks.forEach((block, index) => {
-        dummy.position.set(...block.position);
-        dummy.rotation.set(...block.rotation);
-        dummy.scale.set(...block.scale);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(index, dummy.matrix);
+        scratch.position.set(...block.position);
+        scratch.rotation.set(...block.rotation);
+        scratch.scale.set(...block.scale);
+        scratch.updateMatrix();
+        mesh.setMatrixAt(index, scratch.matrix);
       });
       mesh.count = surfaceBlocks.length;
       mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
     });
-  }, [blocksBySurface]);
+  }, [blocksBySurface, scratch]);
 
   useEffect(() => () => {
     geometry.dispose();
@@ -347,11 +358,13 @@ export function TimeProps({
           key={surface}
           ref={(mesh) => { meshesRef.current[index] = mesh; }}
           args={[geometry, materials[index]!, Math.max(1, blocksBySurface[index]!.length)]}
-          castShadow={surface !== 'glass'}
+          castShadow={quality !== 'low' && surface !== 'glass'}
           receiveShadow={surface !== 'glow' && surface !== 'glass'}
+          frustumCulled={false}
+          raycast={NO_RAYCAST}
           name={`time-props-${surface}`}
         />
       ))}
     </group>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { TimelineEra, WorldPosition, TreeGrowthState } from '../../shared';
@@ -6,6 +6,10 @@ import { getQualitySettings, type QualityTier } from '../config/quality';
 import { useProceduralMaterial } from '../materials/proceduralTextures';
 import type { LevelVisualBounds } from '../levels';
 import { buildRootBridge, buildVoxelTree, type TreeCube, type VoxelTreeForm } from './treeBuilder';
+
+const NO_RAYCAST: THREE.Object3D['raycast'] = () => undefined;
+const SHARED_TRANSFORM = new THREE.Object3D();
+const SHARED_COLOR = new THREE.Color();
 
 function getLeafPalette(era: TimelineEra): readonly string[] {
   return era === 'FUTURE'
@@ -21,23 +25,24 @@ function matricesFor(
   colors?: readonly string[],
 ): void {
   if (!mesh) return;
-  const transform = new THREE.Object3D();
   cubes.forEach((cube, index) => {
-    transform.position.set(...cube.position);
-    transform.scale.set(...cube.scale);
-    transform.rotation.set(0, cube.variation * 0.17, 0);
-    transform.updateMatrix();
-    mesh.setMatrixAt(index, transform.matrix);
+    SHARED_TRANSFORM.position.set(...cube.position);
+    SHARED_TRANSFORM.scale.set(...cube.scale);
+    SHARED_TRANSFORM.rotation.set(0, cube.variation * 0.17, 0);
+    SHARED_TRANSFORM.updateMatrix();
+    mesh.setMatrixAt(index, SHARED_TRANSFORM.matrix);
     if (colors) {
-      mesh.setColorAt(index, new THREE.Color(colors[cube.variation % colors.length]!));
+      SHARED_COLOR.set(colors[cube.variation % colors.length]!);
+      mesh.setColorAt(index, SHARED_COLOR);
     }
   });
   mesh.count = cubes.length;
   mesh.instanceMatrix.needsUpdate = true;
   if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.computeBoundingSphere();
 }
 
-export function VoxelTreeModel({
+export const VoxelTreeModel = memo(function VoxelTreeModel({
   seed,
   form = 'oak',
   era,
@@ -161,21 +166,25 @@ export function VoxelTreeModel({
         args={[unitBox, barkMaterial, Math.max(1, shape.wood.length)]}
         castShadow
         receiveShadow
+        frustumCulled={false}
         name="voxel-tree-bark-branches-roots"
       />
       <group ref={canopyRef}>
         <instancedMesh
           ref={leafRef}
           args={[unitBox, leafMaterial, Math.max(1, shape.leaves.length)]}
-          castShadow
+          castShadow={quality !== 'low'}
           receiveShadow
+          frustumCulled={false}
+          raycast={NO_RAYCAST}
           name="voxel-tree-layered-leaves"
         />
       </group>
       <instancedMesh
         ref={fruitRef}
         args={[unitBox, fruitMaterial, Math.max(1, shape.fruit.length)]}
-        castShadow
+        frustumCulled={false}
+        raycast={NO_RAYCAST}
         name="voxel-tree-fruit-cubes"
       />
       <instancedMesh
@@ -184,18 +193,21 @@ export function VoxelTreeModel({
         castShadow
         receiveShadow
         visible={showRootBridge}
+        frustumCulled={false}
         name="voxel-giant-root-bridge"
       />
       <instancedMesh
         ref={fallingLeafRef}
         args={[unitBox, leafMaterial, fallingCount]}
+        frustumCulled={false}
+        raycast={NO_RAYCAST}
         name="voxel-falling-leaves"
       />
     </>
   );
-}
+});
 
-export function VoxelTreeScatter({
+export const VoxelTreeScatter = memo(function VoxelTreeScatter({
   bounds,
   objects,
   era,
@@ -284,11 +296,15 @@ export function VoxelTreeScatter({
         scratch.rotation.set(0, tree.rotationY, 0);
         scratch.updateMatrix();
         mesh.setMatrixAt(index, scratch.matrix);
-        if (colors) mesh.setColorAt(index, new THREE.Color(colors[cube.variation % colors.length]!));
+        if (colors) {
+          SHARED_COLOR.set(colors[cube.variation % colors.length]!);
+          mesh.setColorAt(index, SHARED_COLOR);
+        }
       });
       mesh.count = items.length;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
     };
     setInstances(woodRef.current, woodCubes);
     setInstances(leafRef.current, leafCubes, leafPalette);
@@ -307,19 +323,23 @@ export function VoxelTreeScatter({
       <instancedMesh
         ref={woodRef}
         args={[geometry, woodMaterial, Math.max(1, woodCubes.length)]}
-        castShadow
+        castShadow={quality !== 'low'}
         receiveShadow
+        frustumCulled={false}
+        raycast={NO_RAYCAST}
         name="instanced-scenery-tree-wood"
       />
       <group ref={canopyRef}>
         <instancedMesh
           ref={leafRef}
           args={[geometry, leafMaterial, Math.max(1, leafCubes.length)]}
-          castShadow
+          castShadow={quality === 'high'}
           receiveShadow
+          frustumCulled={false}
+          raycast={NO_RAYCAST}
           name="instanced-scenery-tree-leaves"
         />
       </group>
     </>
   );
-}
+});

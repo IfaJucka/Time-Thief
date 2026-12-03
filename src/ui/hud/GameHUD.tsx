@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { bindUIEventSink } from '../../bridge';
 import type { BridgeCommandResponse, IGameBridge, UIGameAdapter } from '../../bridge';
 import {
@@ -33,13 +33,52 @@ export interface GameHUDProps {
   onReturnToLevelSelect?: () => void;
   showCompletionOverlay?: boolean;
   showSaveButton?: boolean;
+  enableActionHotkeys?: boolean;
+  enableEscapeHotkey?: boolean;
+}
+
+function areHudStatesEquivalent(
+  prev: GameSessionState | null,
+  next: GameSessionState | null,
+): boolean {
+  if (prev === next) return true;
+  if (!prev || !next) return false;
+  if (
+    prev.level.energyWells.length > 0 ||
+    next.level.energyWells.length > 0
+  ) {
+    return false;
+  }
+  return (
+    prev.screen === next.screen &&
+    prev.level.levelId === next.level.levelId &&
+    prev.timeline.activeEra === next.timeline.activeEra &&
+    prev.chronoCore.currentEnergy === next.chronoCore.currentEnergy &&
+    prev.chronoCore.heldCharge?.essence === next.chronoCore.heldCharge?.essence &&
+    prev.chronoCore.heldCharge?.sourceObjectId === next.chronoCore.heldCharge?.sourceObjectId &&
+    prev.chronoCore.heldCharge?.extractedFromEra === next.chronoCore.heldCharge?.extractedFromEra &&
+    prev.player.nearbyObjectId === next.player.nearbyObjectId &&
+    prev.player.inspectedObjectId === next.player.inspectedObjectId &&
+    prev.level.puzzle.status === next.level.puzzle.status &&
+    prev.level.puzzle.futureRouteReady === next.level.puzzle.futureRouteReady &&
+    prev.level.puzzle.objectives.every(
+      (obj, idx) => obj.completed === next.level.puzzle.objectives[idx]?.completed,
+    ) &&
+    prev.tutorial?.currentStepNumber === next.tutorial?.currentStepNumber &&
+    prev.tutorial?.isActive === next.tutorial?.isActive &&
+    prev.tutorial?.isSkipped === next.tutorial?.isSkipped &&
+    prev.tutorial?.feedbackMessage === next.tutorial?.feedbackMessage &&
+    prev.completionInfo === next.completionInfo &&
+    prev.worldProgress.levels[next.level.levelId]?.status ===
+      next.worldProgress.levels[next.level.levelId]?.status
+  );
 }
 
 /**
  * Full-screen DARK CHRONO Gameplay HUD overlay (`pointer-events: none` container,
  * `pointer-events: auto` strictly on interactive panels and Chrono Core controls).
  */
-export function GameHUD({
+export const GameHUD = memo(function GameHUD({
   bridge,
   uiAdapter,
   initialState,
@@ -50,6 +89,8 @@ export function GameHUD({
   onReturnToLevelSelect,
   showCompletionOverlay = true,
   showSaveButton = true,
+  enableActionHotkeys = true,
+  enableEscapeHotkey = true,
 }: GameHUDProps) {
   const [sessionState, setSessionState] = useState<GameSessionState | null>(
     () => initialState ?? bridge?.getState() ?? uiAdapter?.getSessionState() ?? null,
@@ -59,17 +100,23 @@ export function GameHUD({
   const [isActionPending, setIsActionPending] = useState(false);
   const pendingRef = useRef(false);
 
+  const syncSessionState = useCallback((nextState: GameSessionState | null) => {
+    setSessionState((prevState) =>
+      areHudStatesEquivalent(prevState, nextState) ? prevState : nextState,
+    );
+  }, []);
+
   useEffect(() => {
     if (!bridge && !uiAdapter && initialState !== undefined) {
-      setSessionState(initialState);
+      syncSessionState(initialState);
     }
-  }, [bridge, initialState, uiAdapter]);
+  }, [bridge, initialState, syncSessionState, uiAdapter]);
 
   useEffect(() => {
     if (bridge) {
       return bindUIEventSink(bridge, {
         onStateUpdated(nextState) {
-          setSessionState(nextState);
+          syncSessionState(nextState);
         },
         onTimelineChanged(event) {
           setFeedbackIsError(false);
@@ -118,7 +165,7 @@ export function GameHUD({
     }
 
     const unsubState = uiAdapter.subscribeToState((nextState) => {
-      setSessionState(nextState);
+      syncSessionState(nextState);
     });
     const unsubErrors = uiAdapter.subscribeToErrors((error) => {
       setFeedbackIsError(true);
@@ -129,7 +176,7 @@ export function GameHUD({
       unsubState();
       unsubErrors();
     };
-  }, [bridge, uiAdapter]);
+  }, [bridge, syncSessionState, uiAdapter]);
 
   const reportBridgeResponse = useCallback(
     (response: BridgeCommandResponse | undefined, fallbackUnavailable: string) => {
@@ -378,6 +425,9 @@ export function GameHUD({
       if (event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
+      if (sessionState?.screen !== 'PLAYING') {
+        return;
+      }
 
       if (event.key === '1') {
         event.preventDefault();
@@ -388,17 +438,17 @@ export function GameHUD({
       } else if (event.key === '3') {
         event.preventDefault();
         handleSelectTimeline('FUTURE');
-      } else if (event.key.toLowerCase() === 'e') {
+      } else if (enableActionHotkeys && event.key.toLowerCase() === 'e') {
         event.preventDefault();
         if (canExtract) {
           handleExtractTime();
         }
-      } else if (event.key.toLowerCase() === 'f') {
+      } else if (enableActionHotkeys && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         if (canTransfer) {
           handleTransferTime();
         }
-      } else if (event.key === 'Escape' && !isPaused) {
+      } else if (enableEscapeHotkey && event.key === 'Escape' && !isPaused) {
         event.preventDefault();
         handlePauseClick();
       }
@@ -409,11 +459,14 @@ export function GameHUD({
   }, [
     canExtract,
     canTransfer,
+    enableActionHotkeys,
+    enableEscapeHotkey,
     handleExtractTime,
     handlePauseClick,
     handleSelectTimeline,
     handleTransferTime,
     isPaused,
+    sessionState?.screen,
   ]);
 
   const extractTitle = !sessionState
@@ -593,4 +646,4 @@ export function GameHUD({
       </div>
     </div>
   );
-}
+});

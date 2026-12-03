@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, Stars } from '@react-three/drei';
 import * as THREE from 'three';
+import type { LevelState } from '../../shared';
 import { useGameSelector } from '../bridge';
 import { getQualitySettings, type QualityTier } from '../config/quality';
 import { getEraVisualConfig, type EraVisualConfig } from '../config/worldConfigs';
@@ -10,7 +11,27 @@ import { getSafeTimelineEra, getSafeWorldId } from '../systems/stateValidation';
 import { LowPolyEnvironment } from './LowPolyEnvironment';
 import { getWorldKit } from './kits';
 
+const NO_RAYCAST: THREE.Object3D['raycast'] = () => undefined;
 const ERA_TRANSITION_DURATION_SEC = 0.6;
+
+function areEnvironmentLevelsEqual(
+  a: LevelState | null,
+  b: LevelState | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.levelId !== b.levelId ||
+    a.worldId !== b.worldId ||
+    a.layout.riverCenterX !== b.layout.riverCenterX ||
+    a.layout.riverWidth !== b.layout.riverWidth
+  ) {
+    return false;
+  }
+  const aKeys = Object.keys(a.objects);
+  const bKeys = Object.keys(b.objects);
+  return aKeys.length === bKeys.length && aKeys.every((k, i) => k === bKeys[i]);
+}
 
 interface TransitionSnapshot {
   background: THREE.Color;
@@ -119,15 +140,15 @@ function VoxelCloud({
 
   return (
     <group ref={cloudRef} position={position} scale={scale}>
-      <mesh position={[-1.2, 0, 0]}>
+      <mesh position={[-1.2, 0, 0]} raycast={NO_RAYCAST}>
         <boxGeometry args={[2, 0.45, 0.8]} />
         <meshLambertMaterial color="#F6FCFF" />
       </mesh>
-      <mesh position={[0, 0.16, 0]}>
+      <mesh position={[0, 0.16, 0]} raycast={NO_RAYCAST}>
         <boxGeometry args={[2.2, 0.65, 1]} />
         <meshLambertMaterial color="#FFFFFF" />
       </mesh>
-      <mesh position={[1.15, 0, 0]}>
+      <mesh position={[1.15, 0, 0]} raycast={NO_RAYCAST}>
         <boxGeometry args={[1.7, 0.42, 0.85]} />
         <meshLambertMaterial color="#EAF7FF" />
       </mesh>
@@ -135,8 +156,11 @@ function VoxelCloud({
   );
 }
 
-function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
-  const level = useGameSelector((s) => s?.level ?? null);
+const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
+  const level = useGameSelector(
+    (s) => s?.level ?? null,
+    areEnvironmentLevelsEqual,
+  );
   const visualDef = getLevelVisualDef(level?.levelId);
   const worldId = getSafeWorldId(level?.worldId, visualDef.worldId);
   const activeEra = getSafeTimelineEra(
@@ -254,6 +278,8 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
     const tr = transitionRef.current;
     if (dirRef.current) {
       camera.getWorldPosition(shadowCenter);
+      const snappedX = Math.round(shadowCenter.x * 2) * 0.5;
+      const snappedZ = Math.round(shadowCenter.z * 2) * 0.5;
       const positionT = tr.active
         ? THREE.MathUtils.smoothstep(
             tr.elapsed,
@@ -262,11 +288,11 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
           )
         : 1;
       const fromPosition = tr.active ? tr.from.dirPosition : tr.to.dirPosition;
-      dirRef.current.target.position.set(shadowCenter.x, 0, shadowCenter.z);
+      dirRef.current.target.position.set(snappedX, 0, snappedZ);
       dirRef.current.position.set(
-        shadowCenter.x + THREE.MathUtils.lerp(fromPosition.x, tr.to.dirPosition.x, positionT),
+        snappedX + THREE.MathUtils.lerp(fromPosition.x, tr.to.dirPosition.x, positionT),
         THREE.MathUtils.lerp(fromPosition.y, tr.to.dirPosition.y, positionT),
-        shadowCenter.z + THREE.MathUtils.lerp(fromPosition.z, tr.to.dirPosition.z, positionT),
+        snappedZ + THREE.MathUtils.lerp(fromPosition.z, tr.to.dirPosition.z, positionT),
       );
       dirRef.current.target.updateMatrixWorld();
     }
@@ -402,10 +428,10 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
           initialSnapshot.fogFar,
         ]}
       />
-      <mesh material={skyMaterial} renderOrder={-100}>
-        <sphereGeometry args={[90, 32, 16]} />
+      <mesh material={skyMaterial} renderOrder={-100} raycast={NO_RAYCAST}>
+        <sphereGeometry args={[90, 24, 12]} />
       </mesh>
-      <Environment resolution={64} frames={1} background={false}>
+      <Environment resolution={32} frames={1} background={false}>
         <Lightformer
           ref={(mesh) => { lightformerRefs.current[0] = mesh; }}
           form="rect"
@@ -489,7 +515,7 @@ function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
       />
     </>
   );
-}
+});
 
 /**
  * Manages active world kit selection and smooth ~0.6s era visual transitions.

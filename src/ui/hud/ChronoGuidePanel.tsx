@@ -72,7 +72,7 @@ export function ChronoGuidePanel({
 
   const handleCrossBridgeClick = () => {
     setLocalError(null);
-    if (onCrossBridge && !uiAdapter) {
+    if (onCrossBridge) {
       onCrossBridge();
       return;
     }
@@ -84,9 +84,7 @@ export function ChronoGuidePanel({
     const response = uiAdapter.advanceTutorial();
     if (!response.ok) {
       setLocalError(response.error.message);
-      return;
     }
-    onCrossBridge?.(response);
   };
 
   const handleConfirmSkip = () => {

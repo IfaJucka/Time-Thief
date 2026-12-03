@@ -72,6 +72,8 @@ export function ThirdPersonCamera({
   const desiredCamVec = useRef(new THREE.Vector3());
   const rayDirVec = useRef(new THREE.Vector3());
   const raycasterRef = useRef(new THREE.Raycaster());
+  const occludersRef = useRef<THREE.Mesh[]>([]);
+  const lastOccluderScanSecRef = useRef(-1);
 
   useEffect(() => {
     const domElement = gl.domElement;
@@ -139,7 +141,7 @@ export function ThirdPersonCamera({
     };
   }, [gl, maxDistance, maxPolarAngle, minDistance, minPolarAngle]);
 
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
     const followSmooth = 1 - Math.exp(-10 * dt);
 
@@ -178,31 +180,52 @@ export function ThirdPersonCamera({
       smoothedPivotRef.current.z + offsetZ,
     );
 
-    // Raycast from pivot to desired camera position to pull in on solid obstructions
+    // Raycast only against cached non-instanced solid meshes (~4Hz cache refresh)
+    // to avoid walking thousands of instanced terrain/tree cubes every frame.
     rayDirVec.current
       .subVectors(desiredCamVec.current, smoothedPivotRef.current);
     const desiredDist = rayDirVec.current.length();
+    const ignoreRoot = ignoreRootRef?.current;
+
+    if (
+      lastOccluderScanSecRef.current < 0 ||
+      clock.elapsedTime - lastOccluderScanSecRef.current > 0.25
+    ) {
+      lastOccluderScanSecRef.current = clock.elapsedTime;
+      const list = occludersRef.current;
+      list.length = 0;
+      scene.traverse((obj) => {
+        if (
+          !(obj instanceof THREE.Mesh) ||
+          obj instanceof THREE.InstancedMesh ||
+          !obj.visible ||
+          obj.renderOrder < 0 ||
+          isDescendantOf(obj, ignoreRoot)
+        ) {
+          return;
+        }
+        const mat = obj.material;
+        if (
+          mat instanceof THREE.MeshBasicMaterial ||
+          (mat instanceof THREE.Material && mat.transparent)
+        ) {
+          return;
+        }
+        list.push(obj);
+      });
+    }
 
     let finalDistance = desiredDist;
-    if (desiredDist > 0.01) {
+    if (desiredDist > 0.01 && occludersRef.current.length > 0) {
       rayDirVec.current.divideScalar(desiredDist);
       const raycaster = raycasterRef.current;
       raycaster.set(smoothedPivotRef.current, rayDirVec.current);
       raycaster.near = 0.2;
       raycaster.far = desiredDist;
 
-      const hits = raycaster.intersectObjects(scene.children, true);
-      const ignoreRoot = ignoreRootRef?.current;
+      const hits = raycaster.intersectObjects(occludersRef.current, false);
       for (const hit of hits) {
-        const obj = hit.object;
-        if (!(obj instanceof THREE.Mesh)) {
-          continue;
-        }
-        // Skip player mesh, instanced decorative canopies if needed, and non-solid MeshBasicMaterial overlays
-        if (isDescendantOf(obj, ignoreRoot)) {
-          continue;
-        }
-        if (obj.material instanceof THREE.MeshBasicMaterial) {
+        if (!hit.object.visible) {
           continue;
         }
         const pulled = Math.max(MIN_PULL_IN_DISTANCE, hit.distance - OBSTRUCTION_MARGIN);

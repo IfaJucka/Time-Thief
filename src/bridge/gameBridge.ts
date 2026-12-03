@@ -35,6 +35,7 @@ import type {
 
 export class GameBridge implements IGameBridge {
   private logicEngine: GameEnginePort | null = null;
+  private cachedState: GameSessionState | null = null;
   private readonly stateListeners = new Set<GameStateListener>();
   private readonly eventListeners = new Set<GameEventListener>();
   private readonly puzzleCompletionListeners = new Set<PuzzleCompletionListener>();
@@ -44,18 +45,25 @@ export class GameBridge implements IGameBridge {
   attachLogic(logicEngine: GameEnginePort): void {
     this.logicEngine = logicEngine;
     const initialState = logicEngine.getState();
+    this.cachedState = initialState;
     this.notifyStateListeners(initialState);
   }
 
   /** Returns true once a pure logic engine has been connected. */
-  isReady(): boolean {
+  isReady = (): boolean => {
     return this.logicEngine !== null;
-  }
+  };
 
-  /** Returns the latest session snapshot from the connected logic engine, or null if unattached. */
-  getState(): GameSessionState | null {
-    return this.logicEngine ? this.logicEngine.getState() : null;
-  }
+  /** Returns the latest cached session snapshot from the connected logic engine, or null if unattached. */
+  getState = (): GameSessionState | null => {
+    if (!this.logicEngine) {
+      return null;
+    }
+    if (this.cachedState === null) {
+      this.cachedState = this.logicEngine.getState();
+    }
+    return this.cachedState;
+  };
 
   /** Starts the specified level (defaults to the MVP Broken Bridge level). */
   startLevel(
@@ -233,36 +241,38 @@ export class GameBridge implements IGameBridge {
   }
 
   /** Subscribes to immutable GameSessionState updates. */
-  subscribeToState(listener: GameStateListener): Unsubscribe {
+  subscribeToState = (listener: GameStateListener): Unsubscribe => {
     this.stateListeners.add(listener);
     return () => {
       this.stateListeners.delete(listener);
     };
-  }
+  };
 
   /** Subscribes to all domain GameEvents emitted by the logic layer. */
-  subscribeToEvents(listener: GameEventListener): Unsubscribe {
+  subscribeToEvents = (listener: GameEventListener): Unsubscribe => {
     this.eventListeners.add(listener);
     return () => {
       this.eventListeners.delete(listener);
     };
-  }
+  };
 
   /** Subscribes specifically to PuzzleCompletedEvent notifications. */
-  subscribeToPuzzleCompletion(listener: PuzzleCompletionListener): Unsubscribe {
+  subscribeToPuzzleCompletion = (
+    listener: PuzzleCompletionListener,
+  ): Unsubscribe => {
     this.puzzleCompletionListeners.add(listener);
     return () => {
       this.puzzleCompletionListeners.delete(listener);
     };
-  }
+  };
 
   /** Subscribes to bridge errors and rejected action notifications. */
-  subscribeToErrors(listener: BridgeErrorListener): Unsubscribe {
+  subscribeToErrors = (listener: BridgeErrorListener): Unsubscribe => {
     this.errorListeners.add(listener);
     return () => {
       this.errorListeners.delete(listener);
     };
-  }
+  };
 
   private executeWithLogic<TData = unknown>(
     commandType: BridgeCommand['type'],
@@ -274,6 +284,7 @@ export class GameBridge implements IGameBridge {
 
     try {
       const result = run(this.logicEngine);
+      this.cachedState = result.state;
 
       if (result.rejectedReason) {
         const error: BridgeError = {

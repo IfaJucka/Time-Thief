@@ -220,18 +220,23 @@ function RiverBridgeView({
   era,
   isHighlighted,
   isEmphasized,
+  forceTraversable = false,
 }: {
   obj: WorldObject;
   era: TimelineEra;
   isHighlighted: boolean;
   isEmphasized: boolean;
+  forceTraversable?: boolean;
 }) {
   const state = obj.statesByEra[era];
   if (!state.isVisible) {
     return null;
   }
 
-  const isTraversable = state.isWalkable || state.bridgeState === 'TRAVERSABLE_ROOTS';
+  const isTraversable =
+    forceTraversable ||
+    state.isWalkable ||
+    state.bridgeState === 'TRAVERSABLE_ROOTS';
 
   return (
     <group position={[obj.position.x, obj.position.y, obj.position.z]}>
@@ -418,6 +423,10 @@ export function Level1Objects({
                 era={era}
                 isHighlighted={isHighlighted}
                 isEmphasized={isEmphasized}
+                forceTraversable={
+                  level.objects['seed-plot']?.statesByEra[era]?.treeGrowthState ===
+                  'GIANT_TREE_ROOT_BRIDGE'
+                }
               />
             );
           case 'chrono-anchor':

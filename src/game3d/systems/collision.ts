@@ -264,6 +264,34 @@ export function buildColliders(
   return colliders;
 }
 
+/**
+ * Determines whether a terrain gap or river crossing feature is currently traversable.
+ * Supports both mock bridge walkability (`river-bridge`) and pure logic's root-bridge growth (`seed-plot`).
+ */
+export function isTerrainFeatureWalkable(
+  feature: LevelTerrainFeature,
+  objects: Record<string, WorldObject>,
+  activeEra: TimelineEra,
+): boolean {
+  const targetState = feature.stateObjectId
+    ? objects[feature.stateObjectId]?.statesByEra[activeEra]
+    : undefined;
+  if (targetState?.isWalkable) {
+    return true;
+  }
+
+  if (feature.id === 'river') {
+    if (objects['river-bridge']?.statesByEra[activeEra]?.bridgeState === 'TRAVERSABLE_ROOTS') {
+      return true;
+    }
+    if (objects['seed-plot']?.statesByEra[activeEra]?.treeGrowthState === 'GIANT_TREE_ROOT_BRIDGE') {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function addTerrainFeatureColliders(
   colliders: Collider2D[],
   feature: LevelTerrainFeature,
@@ -271,9 +299,7 @@ function addTerrainFeatureColliders(
   activeEra: TimelineEra,
   worldBounds: WorldBounds2D,
 ): void {
-  const isWalkable = feature.stateObjectId
-    ? objects[feature.stateObjectId]?.statesByEra[activeEra]?.isWalkable ?? false
-    : false;
+  const isWalkable = isTerrainFeatureWalkable(feature, objects, activeEra);
   const addRect = (
     id: string,
     minX: number,

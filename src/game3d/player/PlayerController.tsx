@@ -13,6 +13,7 @@ import {
   buildColliders,
   findSafePosition,
   isPositionBlocked,
+  isTerrainFeatureWalkable,
   resolveMovement,
   type Collider2D,
 } from '../systems/collision';
@@ -173,13 +174,8 @@ export function PlayerController({
       const bridgeObj =
         objects['river-bridge'] ??
         Object.values(objects).find((obj) => obj.type === 'BRIDGE');
-      const walkableFeature = visualDef.terrainFeatures?.find(
-        (feature) =>
-          Boolean(
-            feature.stateObjectId &&
-              objects[feature.stateObjectId]?.statesByEra[activeEra]
-                .isWalkable,
-          ),
+      const walkableFeature = visualDef.terrainFeatures?.find((feature) =>
+        isTerrainFeatureWalkable(feature, objects, activeEra),
       );
       const isWalkable =
         Boolean(bridgeObj?.statesByEra[activeEra].isWalkable) ||

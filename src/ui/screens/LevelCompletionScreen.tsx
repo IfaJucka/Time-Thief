@@ -74,7 +74,11 @@ export function LevelCompletionScreen({
     if (uiAdapter) {
       const response = uiAdapter.startLevel(nextLevelId, activeCharacterId);
       if (!response.ok) {
-        setErrorMessage(response.error.message);
+        setErrorMessage(
+          response.error.message === 'LEVEL_NOT_FOUND'
+            ? 'Level 2 is unlocked! Its 3D puzzle stage is not included in the Level 1 MVP build yet.'
+            : response.error.message,
+        );
         return;
       }
       onContinueToNextLevel?.(nextLevelId, response);

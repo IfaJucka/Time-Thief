@@ -19,10 +19,13 @@ import {
 import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
 import { CONTROLS } from '../config/controls';
 import {
-  DEFAULT_QUALITY_TIER,
+  detectDefaultQualityTier,
+  getQualitySettings,
+  mapGraphicsQualityToTier,
   nextQualityTier,
   type QualityTier,
 } from '../config/quality';
+import type { GameSettingsData, WorldPosition } from '../../shared';
 import { LEVEL1_PROPOSED_LAYOUT } from '../config/level1Layout';
 import { createDevMockBridge } from '../dev/devMockBridge';
 import { EffectsManager } from '../effects/EffectsManager';
@@ -35,7 +38,58 @@ import { isFiniteWorldPosition } from '../systems/stateValidation';
 
 export interface GameCanvasProps {
   bridge?: Game3DBridge;
+  graphicsQuality?: GameSettingsData['graphicsQuality'];
+  adaptiveQuality?: boolean;
   children?: ReactNode;
+}
+
+function areFocusPositionsEqual(
+  a: WorldPosition | null,
+  b: WorldPosition | null,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.x === b.x && a.y === b.y && a.z === b.z;
+}
+
+/**
+ * Monitors rolling frame time and steps down quality one tier at a time
+ * when sustained frame times exceed 36ms (< ~28 FPS) on average laptops.
+ */
+function AdaptiveQualityMonitor({
+  enabled,
+  quality,
+  onStepDown,
+}: {
+  enabled: boolean;
+  quality: QualityTier;
+  onStepDown: () => void;
+}) {
+  const sampleTimeRef = useRef(0);
+  const frameCountRef = useRef(0);
+
+  useFrame((_, delta) => {
+    if (!enabled || quality === 'low') {
+      sampleTimeRef.current = 0;
+      frameCountRef.current = 0;
+      return;
+    }
+
+    const clamped = Math.min(delta, 0.25);
+    sampleTimeRef.current += clamped;
+    frameCountRef.current += 1;
+
+    if (sampleTimeRef.current >= 2.2) {
+      const avgFrameMs = (sampleTimeRef.current / frameCountRef.current) * 1000;
+      sampleTimeRef.current = 0;
+      frameCountRef.current = 0;
+      if (avgFrameMs > 36) {
+        onStepDown();
+      }
+    }
+  });
+
+  return null;
 }
 
 interface SceneErrorBoundaryState {
@@ -194,18 +248,23 @@ function DevRendererStatsLogger({ enabled }: { enabled: boolean }) {
 function GameSceneContent({
   hasExternalBridge,
   quality,
+  adaptiveQuality,
   onCycleQuality,
+  onStepDownQuality,
   children,
 }: {
   hasExternalBridge: boolean;
   quality: QualityTier;
+  adaptiveQuality: boolean;
   onCycleQuality: () => void;
+  onStepDownQuality: () => void;
   children?: ReactNode;
 }) {
   const bridge = useGame3DBridge();
-  const sessionState = useGameSelector((s) => s);
+  const hasSessionState = useGameSelector((s) => s !== null);
   const rawFocusPosition = useGameSelector(
     (s) => s?.tutorial?.cameraFocusPosition ?? null,
+    areFocusPositionsEqual,
   );
   const focusPosition = isFiniteWorldPosition(rawFocusPosition)
     ? rawFocusPosition
@@ -233,7 +292,7 @@ function GameSceneContent({
   }, [bridge]);
 
   const isUnavailable =
-    hasExternalBridge && (!bridge.isReady() || sessionState === null);
+    hasExternalBridge && (!bridge.isReady() || !hasSessionState);
 
   useEffect(() => {
     if (isUnavailable && !warnedUnavailableRef.current) {
@@ -256,6 +315,11 @@ function GameSceneContent({
 
   return (
     <>
+      <AdaptiveQualityMonitor
+        enabled={adaptiveQuality}
+        quality={quality}
+        onStepDown={onStepDownQuality}
+      />
       <DevShortcuts
         enabled={!hasExternalBridge && import.meta.env.DEV}
         onCycleQuality={onCycleQuality}
@@ -287,8 +351,24 @@ function GameSceneContent({
  * Reusable React Three Fiber <Canvas> host for TIME THIEF 3D scenes.
  * Uses the provided Game3DBridge, or falls back to the DEV-ONLY mock bridge when omitted.
  */
-export function GameCanvas({ bridge, children }: GameCanvasProps) {
-  const [quality, setQuality] = useState<QualityTier>(DEFAULT_QUALITY_TIER);
+export function GameCanvas({
+  bridge,
+  graphicsQuality,
+  adaptiveQuality = true,
+  children,
+}: GameCanvasProps) {
+  const [quality, setQuality] = useState<QualityTier>(() =>
+    graphicsQuality
+      ? mapGraphicsQualityToTier(graphicsQuality)
+      : detectDefaultQualityTier(),
+  );
+
+  useEffect(() => {
+    if (graphicsQuality) {
+      setQuality(mapGraphicsQualityToTier(graphicsQuality));
+    }
+  }, [graphicsQuality]);
+
   const cycleQuality = useCallback(() => {
     setQuality((current) => {
       const next = nextQualityTier(current);
@@ -296,18 +376,27 @@ export function GameCanvas({ bridge, children }: GameCanvasProps) {
       return next;
     });
   }, []);
+
+  const stepDownQuality = useCallback(() => {
+    setQuality((current) =>
+      current === 'high' ? 'medium' : current === 'medium' ? 'low' : 'low',
+    );
+  }, []);
+
   const devFallbackBridge = useMemo(
     () => (bridge ? null : createDevMockBridge()),
     [bridge],
   );
   const activeBridge = bridge ?? devFallbackBridge!;
+  const dprRange = getQualitySettings(quality).dprRange;
 
   return (
     <Canvas
       shadows
-      dpr={[1, 1.75]}
+      dpr={[dprRange[0], dprRange[1]]}
       gl={{
-        antialias: true,
+        antialias: quality !== 'low',
+        powerPreference: 'high-performance',
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.45,
         outputColorSpace: THREE.SRGBColorSpace,
@@ -321,7 +410,9 @@ export function GameCanvas({ bridge, children }: GameCanvasProps) {
           <GameSceneContent
             hasExternalBridge={Boolean(bridge)}
             quality={quality}
+            adaptiveQuality={adaptiveQuality}
             onCycleQuality={cycleQuality}
+            onStepDownQuality={stepDownQuality}
           >
             {children}
           </GameSceneContent>
