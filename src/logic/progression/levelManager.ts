@@ -3,8 +3,14 @@
  * querying registered levels, and enforcing LEVEL_NOT_FOUND vs LEVEL_LOCKED.
  */
 
-import type { LevelDefinition, WorldId, WorldProgressState } from '../../shared';
+import {
+  PLAYABLE_RELEASE_LEVEL_COUNT,
+  type LevelDefinition,
+  type WorldId,
+  type WorldProgressState,
+} from '../../shared';
 import { createRejectionData, type RejectionData } from '../common/errors';
+import type { LogicEngineOptions } from '../common/options';
 import { BROKEN_BRIDGE_BUNDLE } from '../data/brokenBridgeLevel';
 import type { LevelDataBundle } from '../puzzle/objectStateEngine';
 
@@ -27,8 +33,13 @@ export type LevelAccessResult =
 export class LevelManager {
   private readonly bundlesById = new Map<string, LevelDataBundle>();
   private readonly orderedBundles: readonly LevelDataBundle[];
+  private readonly allowUnreleasedCampaign: boolean;
 
-  constructor(bundles: readonly LevelDataBundle[] = [BROKEN_BRIDGE_BUNDLE]) {
+  constructor(
+    bundles: readonly LevelDataBundle[] = [BROKEN_BRIDGE_BUNDLE],
+    options: Pick<LogicEngineOptions, 'allowUnreleasedCampaign'> = {},
+  ) {
+    this.allowUnreleasedCampaign = options.allowUnreleasedCampaign ?? false;
     const uniqueOrdered: LevelDataBundle[] = [];
     for (const bundle of bundles) {
       if (!this.bundlesById.has(bundle.level.id)) {
@@ -75,6 +86,17 @@ export class LevelManager {
         allowed: false,
         rejectedReason: 'LEVEL_NOT_FOUND',
         data: createRejectionData('LEVEL_NOT_FOUND'),
+      };
+    }
+
+    if (
+      !this.allowUnreleasedCampaign &&
+      bundle.level.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT
+    ) {
+      return {
+        allowed: false,
+        rejectedReason: 'LEVEL_LOCKED',
+        data: createRejectionData('LEVEL_LOCKED'),
       };
     }
 

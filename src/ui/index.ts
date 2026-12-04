@@ -18,12 +18,15 @@ export type {
 
 export {
   DEFAULT_LOCAL_SAVE_KEY,
+  DEFAULT_LOCAL_SETTINGS_KEY,
   clearLocalSave,
   exportAndSaveProgress,
   readLocalSave,
+  readLocalSettings,
   restoreSavedProgress,
   validateSaveProgressData,
   writeLocalSave,
+  writeLocalSettings,
 } from './data/localSaveStorage';
 export type {
   LocalSaveReadResult,
@@ -36,8 +39,10 @@ export {
   Card,
   LockBadge,
   LevelCard,
+  LoadingOverlay,
   Modal,
   Panel,
+  PerfTelemetryOverlay,
   ProgressIndicator,
   SectionHeading,
   StarBadge,
@@ -50,6 +55,7 @@ export type {
   ButtonVariant,
   CardProps,
   LevelCardProps,
+  LoadingOverlayProps,
   LockBadgeProps,
   LockBadgeStatus,
   ModalProps,
@@ -67,6 +73,7 @@ export type {
 
 export {
   DEFAULT_GAME_SETTINGS,
+  EndingScreen,
   LevelCompletionScreen,
   LevelSelect,
   MainMenu,
@@ -75,6 +82,7 @@ export {
   WorldSelect,
 } from './screens';
 export type {
+  EndingScreenProps,
   LevelCompletionScreenProps,
   LevelSelectProps,
   MainMenuProps,

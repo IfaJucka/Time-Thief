@@ -453,7 +453,7 @@ describe('TimeThiefEngine (Module 4 + Module 5 Tutorial Integration)', () => {
     expect(advancedAfterResume.state.tutorial?.currentStepNumber).toBe(2);
   });
 
-  it('returns NOT_IMPLEMENTED for selectEnding and returns JSON-serializable SaveProgressData from exportSaveData without throwing', () => {
+  it('returns ENDING_NOT_AVAILABLE when selectEnding is called before Level 25 convergence and returns JSON-serializable SaveProgressData from exportSaveData without throwing', () => {
     const engine = createTimeThiefEngine();
     engine.startLevel(MVP_LEVEL_ID);
     const before = engine.getState();
@@ -466,10 +466,10 @@ describe('TimeThiefEngine (Module 4 + Module 5 Tutorial Integration)', () => {
     expect(JSON.parse(JSON.stringify(saveSnapshot))).toEqual(saveSnapshot);
 
     const endingRes = engine.selectEnding('RESTORE_TIME');
-    expect(endingRes.rejectedReason).toBe('NOT_IMPLEMENTED');
+    expect(endingRes.rejectedReason).toBe('ENDING_NOT_AVAILABLE');
     expect(endingRes.data).toEqual({
-      code: 'NOT_IMPLEMENTED',
-      message: getRejectionMessage('NOT_IMPLEMENTED'),
+      code: 'ENDING_NOT_AVAILABLE',
+      message: getRejectionMessage('ENDING_NOT_AVAILABLE'),
     });
     expect(endingRes.events).toEqual([]);
     expect(endingRes.state).toEqual(before);
@@ -512,10 +512,11 @@ describe('TimeThiefEngine (Module 4 + Module 5 Tutorial Integration)', () => {
       return engine.activateAnchor('chrono-anchor');
     };
 
-    // Default engine only registers Level 1 -> Level 2 is unlocked in progression, yet LEVEL_NOT_FOUND
+    // Engine registering only Level 1 -> Level 2 is unlocked in progression, yet LEVEL_NOT_FOUND
     const defaultEngine = createTimeThiefEngine({
       enforceInteractionRange: false,
       enableTutorial: false,
+      levelBundles: [BROKEN_BRIDGE_BUNDLE],
     });
     defaultEngine.startLevel(MVP_LEVEL_ID);
     const lvl1Done = solveActiveLevel(defaultEngine);
@@ -698,7 +699,11 @@ describe('TimeThiefEngine (Module 4 + Module 5 Tutorial Integration)', () => {
     expect(reExported.settings).toEqual(customizedSave.settings);
 
     // Unregistered saved currentLevelId is rejected safely without mutating state
-    const stateBeforeUnregistered = targetEngine.getState();
+    const isolatedEngine = createTimeThiefEngine({
+      levelBundles: [BROKEN_BRIDGE_BUNDLE],
+    });
+    isolatedEngine.startLevel(MVP_LEVEL_ID);
+    const stateBeforeUnregistered = isolatedEngine.getState();
     const unregisteredSave: SaveProgressData = {
       ...serialized,
       currentLevelId: 'forgotten-gate',
@@ -707,14 +712,14 @@ describe('TimeThiefEngine (Module 4 + Module 5 Tutorial Integration)', () => {
         currentLevelId: 'forgotten-gate',
       },
     };
-    const unregisteredRes = targetEngine.loadSaveData(unregisteredSave);
+    const unregisteredRes = isolatedEngine.loadSaveData(unregisteredSave);
     expect(unregisteredRes.rejectedReason).toBe('LEVEL_NOT_FOUND');
     expect(unregisteredRes.data).toEqual({
       code: 'LEVEL_NOT_FOUND',
       message: getRejectionMessage('LEVEL_NOT_FOUND'),
     });
     expect(unregisteredRes.events).toEqual([]);
-    expect(targetEngine.getState()).toEqual(stateBeforeUnregistered);
+    expect(isolatedEngine.getState()).toEqual(stateBeforeUnregistered);
 
     // Tutorial completion survived -> replayTutorial allows skip
     const replayed = targetEngine.replayTutorial();

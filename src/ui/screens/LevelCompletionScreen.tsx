@@ -4,6 +4,7 @@ import {
   CHRONO_CORE_MAX_ENERGY,
   DARK_CHRONO_COLORS,
   DEFAULT_CHARACTER_ID,
+  PLAYABLE_RELEASE_LEVEL_COUNT,
 } from '../../shared';
 import type {
   CharacterId,
@@ -12,6 +13,7 @@ import type {
   WorldProgressState,
 } from '../../shared';
 import { Button, Panel, SectionHeading, StarRating } from '../components';
+import { CAMPAIGN_LEVELS, CAMPAIGN_WORLDS } from '../data/campaignCatalog';
 
 function formatElapsedTime(elapsedMs: number): string {
   const totalSeconds = Math.max(0, Math.round(elapsedMs / 1000));
@@ -26,6 +28,7 @@ export interface LevelCompletionScreenProps {
   tutorial?: TutorialState | null;
   nextLevelId?: string | null;
   nextLevelLabel?: string;
+  isWorldCompleted?: boolean;
   activeCharacterId?: CharacterId;
   uiAdapter?: UIGameAdapter;
   onContinueToNextLevel?: (nextLevelId: string, response?: BridgeCommandResponse) => void;
@@ -41,8 +44,9 @@ export function LevelCompletionScreen({
   completionInfo,
   worldProgress,
   tutorial,
-  nextLevelId = 'forgotten-gate',
-  nextLevelLabel = 'Continue to Level 2',
+  nextLevelId,
+  nextLevelLabel,
+  isWorldCompleted = false,
   activeCharacterId = DEFAULT_CHARACTER_ID,
   uiAdapter,
   onContinueToNextLevel,
@@ -51,6 +55,31 @@ export function LevelCompletionScreen({
 }: LevelCompletionScreenProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const completedCatalogLevel = completionInfo
+    ? CAMPAIGN_LEVELS.find((lvl) => lvl.id === completionInfo.levelId) ?? null
+    : null;
+  const resolvedNextLevelId =
+    nextLevelId !== undefined
+      ? nextLevelId
+      : completedCatalogLevel
+        ? completedCatalogLevel.reward.unlocksNextLevelId
+        : 'forgotten-gate';
+  const nextCatalogLevel = resolvedNextLevelId
+    ? CAMPAIGN_LEVELS.find((lvl) => lvl.id === resolvedNextLevelId) ?? null
+    : null;
+  const isEndOfPlayableRelease = Boolean(
+    nextCatalogLevel && nextCatalogLevel.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT,
+  );
+  const unlockedWorldDef =
+    completedCatalogLevel?.reward.unlocksWorldId
+      ? CAMPAIGN_WORLDS.find((w) => w.id === completedCatalogLevel.reward.unlocksWorldId) ?? null
+      : null;
+  const resolvedNextLabel =
+    nextLevelLabel ??
+    (nextCatalogLevel
+      ? `Continue to Level ${nextCatalogLevel.levelNumber} — ${nextCatalogLevel.name}`
+      : 'Continue to Next Level');
+
   const effectiveProgress =
     worldProgress ??
     uiAdapter?.getSessionState()?.worldProgress ??
@@ -58,9 +87,10 @@ export function LevelCompletionScreen({
     null;
 
   const isNextLevelUnlocked = Boolean(
-    nextLevelId &&
-      effectiveProgress?.levels[nextLevelId] &&
-      effectiveProgress.levels[nextLevelId].status !== 'LOCKED',
+    resolvedNextLevelId &&
+      !isEndOfPlayableRelease &&
+      effectiveProgress?.levels[resolvedNextLevelId] &&
+      effectiveProgress.levels[resolvedNextLevelId].status !== 'LOCKED',
   );
 
   const highlightNextButton =
@@ -68,23 +98,19 @@ export function LevelCompletionScreen({
 
   const handleContinueNext = () => {
     setErrorMessage(null);
-    if (!nextLevelId || !isNextLevelUnlocked) {
+    if (!resolvedNextLevelId || !isNextLevelUnlocked) {
       return;
     }
     if (uiAdapter) {
-      const response = uiAdapter.startLevel(nextLevelId, activeCharacterId);
+      const response = uiAdapter.startLevel(resolvedNextLevelId, activeCharacterId);
       if (!response.ok) {
-        setErrorMessage(
-          response.error.message === 'LEVEL_NOT_FOUND'
-            ? 'Level 2 is unlocked! Its 3D puzzle stage is not included in the Level 1 MVP build yet.'
-            : response.error.message,
-        );
+        setErrorMessage(response.error.message);
         return;
       }
-      onContinueToNextLevel?.(nextLevelId, response);
+      onContinueToNextLevel?.(resolvedNextLevelId, response);
       return;
     }
-    onContinueToNextLevel?.(nextLevelId);
+    onContinueToNextLevel?.(resolvedNextLevelId);
   };
 
   const handleReplay = () => {
@@ -155,9 +181,12 @@ export function LevelCompletionScreen({
               />
             </svg>
           </div>
-          <div className="dc-eyebrow">Chrono Anchor Synchronized</div>
+          <div className="dc-eyebrow">
+            {isWorldCompleted ? 'World Finale Complete · Chrono Fragment Recovered' : 'Chrono Anchor Synchronized'}
+          </div>
           <h1 className="dc-display-title dc-completion-hero__title">
-            MISSION COMPLETED — {completionInfo.levelTitle.toUpperCase()}
+            {isWorldCompleted ? 'WORLD COMPLETED — ' : 'MISSION COMPLETED — '}
+            {completionInfo.levelTitle.toUpperCase()}
           </h1>
           <div className="dc-completion-hero__stars">
             <StarRating stars={completionInfo.starsEarned ?? 0} />
@@ -201,7 +230,8 @@ export function LevelCompletionScreen({
 
             {completionInfo.chronoFragmentAwarded ? (
               <div className="dc-status-banner" style={{ marginTop: '0.85rem' }}>
-                Awarded {completionInfo.chronoFragmentAwarded.replace('-', ' ').toUpperCase()}.
+                Awarded {completionInfo.chronoFragmentAwarded.replace('-', ' ').toUpperCase()}
+                {unlockedWorldDef ? ` · Unlocked World ${unlockedWorldDef.worldNumber}: ${unlockedWorldDef.name}` : '.'}
               </div>
             ) : null}
           </Panel>
@@ -261,20 +291,26 @@ export function LevelCompletionScreen({
           ) : null}
 
           <div className="dc-completion-actions">
-            {nextLevelId ? (
+            {isEndOfPlayableRelease ? (
+              <div className="dc-status-banner" style={{ flex: '1 1 100%' }}>
+                Episode I Mystery Complete — The transmission points deeper into Substation Zero (Levels 7–25 remain locked for the upcoming chapter release).
+              </div>
+            ) : null}
+
+            {resolvedNextLevelId && !isEndOfPlayableRelease ? (
               <Button
                 variant="primary"
                 size="lg"
                 disabled={!isNextLevelUnlocked}
                 title={
                   isNextLevelUnlocked
-                    ? `Launch ${nextLevelId}`
+                    ? `Launch ${resolvedNextLevelId}`
                     : 'Next level unlocks once progression state confirms completion'
                 }
                 className={highlightNextButton ? 'dc-tutorial-highlight' : ''}
                 onClick={handleContinueNext}
               >
-                {isNextLevelUnlocked ? nextLevelLabel : 'Next Level Locked'}
+                {isNextLevelUnlocked ? resolvedNextLabel : 'Next Level Locked'}
               </Button>
             ) : null}
 

@@ -5,8 +5,14 @@ export type GraphicsQualitySetting = GameSettingsData['graphicsQuality'];
 export type QualityTier = 'low' | 'medium' | 'high';
 
 export interface QualitySettings {
-  textureSize: 16;
+  textureSize: number;
+  anisotropy: 1 | 4 | 8;
+  envResolution: 64 | 128 | 256;
   shadowMapSize: 1024 | 2048;
+  enableNormalMaps: boolean;
+  enableAoRoughnessMaps: boolean;
+  enableSoftShadows: boolean;
+  enableClouds: boolean;
   dprRange: readonly [number, number];
   grassCount: number;
   treeCount: number;
@@ -20,8 +26,14 @@ export const DEFAULT_QUALITY_TIER: QualityTier = 'medium';
 
 export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
   low: {
-    textureSize: 16,
+    textureSize: 128,
+    anisotropy: 1,
+    envResolution: 64,
     shadowMapSize: 1024,
+    enableNormalMaps: false,
+    enableAoRoughnessMaps: false,
+    enableSoftShadows: false,
+    enableClouds: false,
     dprRange: [1, 1],
     grassCount: 250,
     treeCount: 4,
@@ -31,8 +43,14 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     enableExtras: false,
   },
   medium: {
-    textureSize: 16,
+    textureSize: 256,
+    anisotropy: 4,
+    envResolution: 128,
     shadowMapSize: 1024,
+    enableNormalMaps: true,
+    enableAoRoughnessMaps: true,
+    enableSoftShadows: true,
+    enableClouds: true,
     dprRange: [1, 1.25],
     grassCount: 500,
     treeCount: 6,
@@ -42,8 +60,14 @@ export const QUALITY_SETTINGS: Record<QualityTier, QualitySettings> = {
     enableExtras: true,
   },
   high: {
-    textureSize: 16,
+    textureSize: 512,
+    anisotropy: 8,
+    envResolution: 256,
     shadowMapSize: 2048,
+    enableNormalMaps: true,
+    enableAoRoughnessMaps: true,
+    enableSoftShadows: true,
+    enableClouds: true,
     dprRange: [1, 1.5],
     grassCount: 1000,
     treeCount: 8,

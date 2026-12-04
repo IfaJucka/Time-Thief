@@ -37,6 +37,15 @@ export const CHRONO_MAX_HELD_CHARGES = 1;
 export const TOTAL_WORLDS = 5;
 export const LEVELS_PER_WORLD = 5;
 export const TOTAL_LEVELS = 25;
+export const PLAYABLE_RELEASE_LEVEL_COUNT = 6;
+export const PLAYABLE_RELEASE_LEVEL_IDS = [
+  'broken-bridge',
+  'forgotten-gate',
+  'sleeping-forest',
+  'lost-temple',
+  'kings-last-hour',
+  'silent-streets',
+] as const;
 export const TUTORIAL_TOTAL_STEPS = 9;
 export const SAVE_SCHEMA_VERSION = 1;
 

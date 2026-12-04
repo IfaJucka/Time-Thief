@@ -10,11 +10,9 @@ import type {
   WorldObject,
 } from '../../shared';
 import { DARK_CHRONO_COLORS } from '../../shared';
-import {
-  getQualitySettings,
-  type QualityTier,
-} from '../config/quality';
-import { useProceduralMaterial } from '../materials/proceduralTextures';
+import { getQualitySettings, type QualityTier } from '../config/quality';
+import { usePbrMaterial } from '../materials/pbrMaterialLibrary';
+import { createBraidedRootBridgeGeometry } from './realisticTreeGeometry';
 import { VoxelTreeModel } from './VoxelTrees';
 
 export interface ObjectVisualFlags {
@@ -33,43 +31,21 @@ function getTreeTargets(
   era: TimelineEra,
 ): {
   trunkScale: number;
-  canopyScale: number;
   sproutScale: number;
   canopyColor: string;
 } {
   switch (growth) {
     case 'DORMANT_SEED':
-      return {
-        trunkScale: 0,
-        canopyScale: 0,
-        sproutScale: 0.001,
-        canopyColor: '#78B956',
-      };
+      return { trunkScale: 0, sproutScale: 0.001, canopyColor: '#69A34E' };
     case 'INFUSED_SPROUT':
-      return {
-        trunkScale: 0.001,
-        canopyScale: 0.001,
-        sproutScale: 1,
-        canopyColor: DARK_CHRONO_COLORS.CHRONO_CYAN,
-      };
+      return { trunkScale: 0.001, sproutScale: 1, canopyColor: DARK_CHRONO_COLORS.CHRONO_CYAN };
     case 'YOUNG_TREE':
-      return {
-        trunkScale: 0.62,
-        canopyScale: 0.62,
-        sproutScale: 0.001,
-        canopyColor: '#78B956',
-      };
+      return { trunkScale: 0.65, sproutScale: 0.001, canopyColor: '#69A34E' };
     case 'DEPLETED_TREE':
-      return {
-        trunkScale: 0.9,
-        canopyScale: 0.45,
-        sproutScale: 0.001,
-        canopyColor: '#A5A9B2',
-      };
+      return { trunkScale: 0.9, sproutScale: 0.001, canopyColor: '#8B9099' };
     case 'GIANT_TREE_ROOT_BRIDGE':
       return {
-        trunkScale: 1.35,
-        canopyScale: 1.35,
+        trunkScale: 1.32,
         sproutScale: 0.001,
         canopyColor: DARK_CHRONO_COLORS.TIMELINE_ACCENTS.FUTURE,
       };
@@ -77,12 +53,9 @@ function getTreeTargets(
     default:
       return {
         trunkScale: 1,
-        canopyScale: 1,
         sproutScale: 0.001,
         canopyColor:
-          era === 'PAST'
-            ? DARK_CHRONO_COLORS.WORLD_ACCENTS['world-1'].secondary
-            : '#2E5E59',
+          era === 'PAST' ? DARK_CHRONO_COLORS.WORLD_ACCENTS['world-1'].secondary : '#2E5E59',
       };
   }
 }
@@ -105,8 +78,8 @@ function InteractiveWrapper({
   const guideRingRef = useRef<THREE.Mesh>(null);
 
   const ringResources = useMemo(() => {
-    const proxGeom = new THREE.RingGeometry(ringRadius * 0.85, ringRadius * 1.04, 28);
-    const guideGeom = new THREE.RingGeometry(ringRadius * 1.06, ringRadius * 1.24, 28);
+    const proxGeom = new THREE.RingGeometry(ringRadius * 0.85, ringRadius * 1.04, 32);
+    const guideGeom = new THREE.RingGeometry(ringRadius * 1.06, ringRadius * 1.24, 32);
     const proxMat = new THREE.MeshBasicMaterial({
       color: DARK_CHRONO_COLORS.CHRONO_CYAN,
       transparent: true,
@@ -175,10 +148,7 @@ function InteractiveWrapper({
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
-    // Ignore pointer releases that were camera orbit drags
-    if (event.delta > 5) {
-      return;
-    }
+    if (event.delta > 5) return;
     flags.onInspectClick?.(id);
   };
 
@@ -256,34 +226,43 @@ export function TreeView({
   const sproutGroupRef = useRef<THREE.Group>(null);
   const seedRef = useRef<THREE.Mesh>(null);
   const essenceRef = useRef<THREE.Mesh>(null);
-  const soilMaterial = useProceduralMaterial('dirt', '#9C7448', getQualitySettings(quality).textureSize, 1);
+
+  const soilMaterial = usePbrMaterial({
+    kind: 'dirt',
+    color: '#7D5C3C',
+    resolution: getQualitySettings(quality).textureSize,
+  });
   const growth = eraState.treeGrowthState ?? 'DORMANT_SEED';
   const targets = getTreeTargets(growth, era);
+
   const resources = useMemo(() => {
-    const soilGeom = new THREE.BoxGeometry(1.25, 0.14, 1.25);
-    const seedGeom = new THREE.BoxGeometry(0.28, 0.28, 0.28);
-    const stemGeom = new THREE.BoxGeometry(0.18, 0.68, 0.18);
-    const leafGeom = new THREE.BoxGeometry(0.34, 0.18, 0.28);
-    const essenceGeom = new THREE.OctahedronGeometry(0.32, 0);
+    const soilGeom = new THREE.CylinderGeometry(0.9, 1.15, 0.16, 14);
+    const seedGeom = new THREE.SphereGeometry(0.18, 12, 10);
+    seedGeom.scale(0.85, 1.25, 0.85);
+    const stemGeom = new THREE.CylinderGeometry(0.04, 0.07, 0.65, 8);
+    const leafGeom = new THREE.SphereGeometry(0.18, 8, 6);
+    leafGeom.scale(1.4, 0.35, 0.7);
+    const essenceGeom = new THREE.OctahedronGeometry(0.28, 1);
+
     const seedMat = new THREE.MeshStandardMaterial({
       color: '#E8C75B',
       emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
       emissiveIntensity: 0.32,
-      roughness: 0.7,
-      flatShading: true,
+      roughness: 0.45,
+      metalness: 0.1,
     });
     const sproutMat = new THREE.MeshStandardMaterial({
-      color: '#67C9A8',
+      color: '#52BA8E',
       emissive: '#42D9D0',
       emissiveIntensity: 0.3,
-      roughness: 0.9,
-      flatShading: true,
+      roughness: 0.55,
     });
     const essenceMat = new THREE.MeshStandardMaterial({
       color: DARK_CHRONO_COLORS.CHRONO_CYAN,
       emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
-      emissiveIntensity: 0.75,
-      flatShading: true,
+      emissiveIntensity: 0.85,
+      roughness: 0.2,
+      metalness: 0.2,
     });
 
     return {
@@ -337,7 +316,7 @@ export function TreeView({
     if (essenceRef.current) {
       essenceRef.current.visible = eraState.canExtractTime;
       essenceRef.current.rotation.y = clock.elapsedTime * 1.6;
-      essenceRef.current.position.y = 1.6 + Math.sin(clock.elapsedTime * 1.8) * 0.08;
+      essenceRef.current.position.y = 1.65 + Math.sin(clock.elapsedTime * 1.8) * 0.08;
     }
   });
 
@@ -348,7 +327,7 @@ export function TreeView({
       flags={{ ...flags, hintHeight: 3.4 }}
       ringRadius={1.45}
     >
-      <mesh geometry={resources.soilGeom} material={soilMaterial} position={[0, 0.07, 0]} receiveShadow />
+      <mesh geometry={resources.soilGeom} material={soilMaterial} position={[0, 0.08, 0]} receiveShadow />
       <group ref={treeGroupRef}>
         <VoxelTreeModel
           seed={obj.id}
@@ -361,9 +340,9 @@ export function TreeView({
         />
       </group>
       <group ref={sproutGroupRef}>
-        <mesh geometry={resources.stemGeom} material={resources.sproutMat} position={[0, 0.42, 0]} castShadow />
-        <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[-0.22, 0.78, 0]} rotation={[0, 0, -0.3]} />
-        <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[0.22, 0.94, 0]} rotation={[0, 0, 0.3]} />
+        <mesh geometry={resources.stemGeom} material={resources.sproutMat} position={[0, 0.38, 0]} castShadow />
+        <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[-0.2, 0.72, 0]} rotation={[0, 0, -0.35]} />
+        <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[0.2, 0.85, 0]} rotation={[0, 0, 0.35]} />
       </group>
       <mesh ref={seedRef} geometry={resources.seedGeom} material={resources.seedMat} position={[0, 0.28, 0]} castShadow />
       <mesh
@@ -389,11 +368,8 @@ export function SeedPlotView({
   flags: ObjectVisualFlags;
   quality?: QualityTier;
 }) {
-  const planterRef = useRef<THREE.InstancedMesh>(null);
-  const postRef = useRef<THREE.InstancedMesh>(null);
-  const runeRef = useRef<THREE.InstancedMesh>(null);
   const ringRef = useRef<THREE.Mesh>(null);
-  const sparkleRef = useRef<THREE.InstancedMesh>(null);
+  const runeRef = useRef<THREE.InstancedMesh>(null);
   const sproutRef = useRef<THREE.Group>(null);
   const treeRef = useRef<THREE.Group>(null);
   const seedRef = useRef<THREE.Mesh>(null);
@@ -401,37 +377,52 @@ export function SeedPlotView({
   const settings = getQualitySettings(quality);
   const growth = eraState.treeGrowthState ?? 'DORMANT_SEED';
   const isGrowing = growth === 'YOUNG_TREE' || growth === 'GIANT_TREE_ROOT_BRIDGE';
-  const overgrownColor = useMemo(() => new THREE.Color('#8C9C6C'), []);
-  const stoneColor = useMemo(() => new THREE.Color('#B9C4C8'), []);
-  const planterMaterial = useProceduralMaterial('cobble', '#FFFFFF', settings.textureSize, 1);
-  const moundMaterial = useProceduralMaterial('dirt', '#9A7045', settings.textureSize, 1);
+
+  const overgrownColor = useMemo(() => new THREE.Color('#708558'), []);
+  const stoneColor = useMemo(() => new THREE.Color('#9CA7AD'), []);
+  const planterMaterial = usePbrMaterial({
+    kind: 'cobble',
+    color: '#FFFFFF',
+    resolution: settings.textureSize,
+  });
+  const moundMaterial = usePbrMaterial({
+    kind: 'dirt',
+    color: '#7A5939',
+    resolution: settings.textureSize,
+  });
 
   const resources = useMemo(() => {
-    const unitGeom = new THREE.BoxGeometry(1, 1, 1);
-    const moundGeom = new THREE.BoxGeometry(1.08, 0.18, 1.08);
-    const seedGeom = new THREE.BoxGeometry(0.3, 0.3, 0.3);
-    const sproutGeom = new THREE.BoxGeometry(0.18, 0.8, 0.18);
-    const leafGeom = new THREE.BoxGeometry(0.36, 0.18, 0.28);
-    const ringGeom = new THREE.RingGeometry(0.9, 1.04, 28);
+    const rimGeom = new THREE.TorusGeometry(0.76, 0.14, 10, 24);
+    rimGeom.rotateX(Math.PI / 2);
+    const moundGeom = new THREE.SphereGeometry(0.68, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    moundGeom.scale(1, 0.42, 1);
+    const runePillarGeom = new THREE.CylinderGeometry(0.08, 0.12, 0.42, 6);
+    const seedGeom = new THREE.SphereGeometry(0.18, 12, 10);
+    seedGeom.scale(0.85, 1.3, 0.85);
+    const sproutGeom = new THREE.CylinderGeometry(0.04, 0.08, 0.72, 8);
+    const leafGeom = new THREE.SphereGeometry(0.2, 8, 6);
+    leafGeom.scale(1.4, 0.35, 0.7);
+    const ringGeom = new THREE.RingGeometry(0.92, 1.08, 32);
+
     const seedMat = new THREE.MeshStandardMaterial({
       color: '#E9C45B',
       emissive: '#42D9D0',
       emissiveIntensity: 0.45,
-      roughness: 0.72,
-      flatShading: true,
+      roughness: 0.35,
+      metalness: 0.15,
     });
     const sproutMat = new THREE.MeshStandardMaterial({
       color: DARK_CHRONO_COLORS.CHRONO_CYAN,
       emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
       emissiveIntensity: 0.45,
-      flatShading: true,
+      roughness: 0.45,
     });
     const runeMat = new THREE.MeshStandardMaterial({
       color: '#84F0E7',
       emissive: '#42D9D0',
       emissiveIntensity: 0.55,
-      roughness: 0.6,
-      flatShading: true,
+      roughness: 0.32,
+      metalness: 0.25,
     });
     const ringMat = new THREE.MeshBasicMaterial({
       color: '#42D9D0',
@@ -440,11 +431,13 @@ export function SeedPlotView({
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+
     return {
-      geometries: [unitGeom, moundGeom, seedGeom, sproutGeom, leafGeom, ringGeom],
+      geometries: [rimGeom, moundGeom, runePillarGeom, seedGeom, sproutGeom, leafGeom, ringGeom],
       materials: [seedMat, sproutMat, runeMat, ringMat],
-      unitGeom,
+      rimGeom,
       moundGeom,
+      runePillarGeom,
       seedGeom,
       sproutGeom,
       leafGeom,
@@ -464,39 +457,19 @@ export function SeedPlotView({
   }, [resources]);
 
   useEffect(() => {
-    const place = (
-      mesh: THREE.InstancedMesh | null,
-      cubes: readonly (readonly [number, number, number, number, number, number])[],
-    ) => {
-      if (!mesh) return;
-      cubes.forEach(([x, y, z, sx, sy, sz], index) => {
-        scratch.position.set(x, y, z);
-        scratch.scale.set(sx, sy, sz);
-        scratch.updateMatrix();
-        mesh.setMatrixAt(index, scratch.matrix);
-      });
-      mesh.count = cubes.length;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-    };
-    place(planterRef.current, [
-      [0, 0.28, -0.58, 1.35, 0.34, 0.24],
-      [0, 0.28, 0.58, 1.35, 0.34, 0.24],
-      [-0.58, 0.28, 0, 0.24, 0.34, 1.35],
-      [0.58, 0.28, 0, 0.24, 0.34, 1.35],
-    ]);
-    place(postRef.current, [
-      [-0.55, 0.46, -0.55, 0.3, 0.58, 0.3],
-      [-0.55, 0.46, 0.55, 0.3, 0.58, 0.3],
-      [0.55, 0.46, -0.55, 0.3, 0.58, 0.3],
-      [0.55, 0.46, 0.55, 0.3, 0.58, 0.3],
-    ]);
-    place(runeRef.current, [
-      [-0.55, 0.8, -0.55, 0.18, 0.2, 0.18],
-      [-0.55, 0.8, 0.55, 0.18, 0.2, 0.18],
-      [0.55, 0.8, -0.55, 0.18, 0.2, 0.18],
-      [0.55, 0.8, 0.55, 0.18, 0.2, 0.18],
-    ]);
+    const mesh = runeRef.current;
+    if (!mesh) return;
+    for (let i = 0; i < 4; i += 1) {
+      const angle = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      scratch.position.set(Math.cos(angle) * 0.76, 0.3, Math.sin(angle) * 0.76);
+      scratch.rotation.set(0, -angle, 0);
+      scratch.scale.setScalar(1);
+      scratch.updateMatrix();
+      mesh.setMatrixAt(i, scratch.matrix);
+    }
+    mesh.count = 4;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
   }, [scratch]);
 
   useFrame(({ clock }, delta) => {
@@ -510,7 +483,7 @@ export function SeedPlotView({
       seedRef.current.scale.setScalar(s);
       seedRef.current.visible = s > 0.03;
       seedRef.current.rotation.y = clock.elapsedTime * 0.65;
-      seedRef.current.position.y = 0.53 + Math.sin(clock.elapsedTime * 2.4) * 0.07;
+      seedRef.current.position.y = 0.45 + Math.sin(clock.elapsedTime * 2.4) * 0.07;
       resources.seedMat.emissiveIntensity = 0.36 + Math.sin(clock.elapsedTime * 3.4) * 0.16;
     }
 
@@ -527,12 +500,15 @@ export function SeedPlotView({
 
     if (treeRef.current) {
       const targetTreeScale = isGrowing
-        ? (growth === 'GIANT_TREE_ROOT_BRIDGE' ? 0.78 : 0.58)
+        ? growth === 'GIANT_TREE_ROOT_BRIDGE'
+          ? 0.8
+          : 0.62
         : 0.001;
       const s = THREE.MathUtils.lerp(treeRef.current.scale.x, targetTreeScale, smooth);
       treeRef.current.scale.setScalar(s);
       treeRef.current.visible = s > 0.03;
     }
+
     resources.ringMat.opacity = eraState.canReceiveTime
       ? 0.48 + Math.sin(clock.elapsedTime * 4.2) * 0.28
       : 0;
@@ -545,24 +521,6 @@ export function SeedPlotView({
       ? 0.45 + Math.sin(clock.elapsedTime * 3.8) * 0.22
       : 0.18;
     planterMaterial.color.lerp(isGrowing ? overgrownColor : stoneColor, smooth);
-    if (sparkleRef.current) {
-      sparkleRef.current.visible = eraState.canReceiveTime;
-      const count = Math.min(10, Math.max(4, Math.floor(settings.ambientParticleCount / 8)));
-      for (let index = 0; index < count; index += 1) {
-        const phase = (clock.elapsedTime * 0.5 + index / count) % 1;
-        scratch.position.set(
-          Math.sin(index * 2.2) * 0.48,
-          0.55 + phase * 1.35,
-          Math.cos(index * 1.7) * 0.48,
-        );
-        scratch.scale.setScalar(0.08);
-        scratch.rotation.set(0, clock.elapsedTime + index, 0);
-        scratch.updateMatrix();
-        sparkleRef.current.setMatrixAt(index, scratch.matrix);
-      }
-      sparkleRef.current.count = Math.min(10, Math.max(4, Math.floor(settings.ambientParticleCount / 8)));
-      sparkleRef.current.instanceMatrix.needsUpdate = true;
-    }
   });
 
   return (
@@ -572,30 +530,9 @@ export function SeedPlotView({
       flags={{ ...flags, hintHeight: 1.9 }}
       ringRadius={1.05}
     >
-      <mesh
-        geometry={resources.moundGeom}
-        material={moundMaterial}
-        position={[0, 0.22, 0]}
-        receiveShadow
-      />
-      <instancedMesh
-        ref={planterRef}
-        args={[resources.unitGeom, planterMaterial, 4]}
-        castShadow
-        receiveShadow
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={postRef}
-        args={[resources.unitGeom, planterMaterial, 4]}
-        castShadow
-        frustumCulled={false}
-      />
-      <instancedMesh
-        ref={runeRef}
-        args={[resources.unitGeom, resources.runeMat, 4]}
-        frustumCulled={false}
-      />
+      <mesh geometry={resources.rimGeom} material={planterMaterial} position={[0, 0.14, 0]} castShadow receiveShadow />
+      <mesh geometry={resources.moundGeom} material={moundMaterial} position={[0, 0.12, 0]} receiveShadow />
+      <instancedMesh ref={runeRef} args={[resources.runePillarGeom, resources.runeMat, 4]} castShadow />
       <mesh
         ref={ringRef}
         geometry={resources.ringGeom}
@@ -603,38 +540,11 @@ export function SeedPlotView({
         position={[0, 0.19, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
       />
-      <instancedMesh
-        ref={sparkleRef}
-        args={[resources.unitGeom, resources.runeMat, 10]}
-        frustumCulled={false}
-        raycast={() => undefined}
-      />
-      <mesh
-        ref={seedRef}
-        geometry={resources.seedGeom}
-        material={resources.seedMat}
-        position={[0, 0.53, 0]}
-        castShadow
-      />
+      <mesh ref={seedRef} geometry={resources.seedGeom} material={resources.seedMat} position={[0, 0.45, 0]} castShadow />
       <group ref={sproutRef}>
-        <mesh
-          geometry={resources.sproutGeom}
-          material={resources.sproutMat}
-          position={[0, 0.55, 0]}
-          castShadow
-        />
-        <mesh
-          geometry={resources.leafGeom}
-          material={resources.sproutMat}
-          position={[-0.22, 0.92, 0]}
-          rotation={[0, 0, -0.35]}
-        />
-        <mesh
-          geometry={resources.leafGeom}
-          material={resources.sproutMat}
-          position={[0.22, 1.02, 0]}
-          rotation={[0, 0, 0.35]}
-        />
+        <mesh geometry={resources.sproutGeom} material={resources.sproutMat} position={[0, 0.48, 0]} castShadow />
+        <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[-0.2, 0.84, 0]} rotation={[0, 0, -0.35]} />
+        <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[0.2, 0.96, 0]} rotation={[0, 0, 0.35]} />
       </group>
       <group ref={treeRef}>
         <VoxelTreeModel
@@ -646,12 +556,6 @@ export function SeedPlotView({
           showFruit={growth === 'YOUNG_TREE' || growth === 'GIANT_TREE_ROOT_BRIDGE'}
         />
       </group>
-      {growth === 'GIANT_TREE_ROOT_BRIDGE' && (
-        <group>
-          <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[-0.55, 0.16, 0.42]} />
-          <mesh geometry={resources.leafGeom} material={resources.sproutMat} position={[0.55, 0.16, -0.42]} />
-        </group>
-      )}
     </InteractiveWrapper>
   );
 }
@@ -678,45 +582,56 @@ export function BridgeView({
     forceTraversable ||
     eraState.isWalkable ||
     eraState.bridgeState === 'TRAVERSABLE_ROOTS';
-  const rootDeckMaterial = useProceduralMaterial(
-    'wood',
-    '#C4A5E8',
-    getQualitySettings(quality).textureSize,
-    0.85,
-  );
-  const rootRailMaterial = useProceduralMaterial(
-    'bark',
-    '#E0C89E',
-    getQualitySettings(quality).textureSize,
-    0.82,
-  );
-  const stubMaterial = useProceduralMaterial(
-    'wood',
-    '#6D4B32',
-    getQualitySettings(quality).textureSize,
-    0.9,
-  );
+
+  const rootDeckMaterial = usePbrMaterial({
+    kind: 'bark',
+    color: '#8D73AD',
+    resolution: getQualitySettings(quality).textureSize,
+    roughness: 0.76,
+  });
+  const rootRailMaterial = usePbrMaterial({
+    kind: 'wood',
+    color: '#B59B78',
+    resolution: getQualitySettings(quality).textureSize,
+    roughness: 0.72,
+  });
+  const stubMaterial = usePbrMaterial({
+    kind: era === 'PAST' ? 'planks' : 'stone',
+    color: era === 'PAST' ? '#8C623D' : era === 'PRESENT' ? '#707E8F' : '#575875',
+    resolution: getQualitySettings(quality).textureSize,
+  });
 
   const resources = useMemo(() => {
-    const rootDeckGeom = new THREE.BoxGeometry(0.77, 0.24, 2.8);
-    const rootRailGeom = new THREE.BoxGeometry(0.28, 0.32, 0.28);
-    const rootRailBarGeom = new THREE.BoxGeometry(5.2, 0.16, 0.26);
-    const stubGeom = new THREE.BoxGeometry(1.6, 0.2, 2.6);
+    const braidedRootsGeom = createBraidedRootBridgeGeometry();
+    braidedRootsGeom.translate(-3.0, 0.02, 0);
+
+    const plankGeom = new THREE.CylinderGeometry(0.14, 0.16, 2.55, 8);
+    plankGeom.rotateX(Math.PI / 2);
+
+    const railCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-2.5, 0.15, 0),
+      new THREE.Vector3(-1.2, 0.45, 0),
+      new THREE.Vector3(0, 0.56, 0),
+      new THREE.Vector3(1.2, 0.45, 0),
+      new THREE.Vector3(2.5, 0.15, 0),
+    ]);
+    const railTubeGeom = new THREE.TubeGeometry(railCurve, 20, 0.08, 7, false);
+    const railPostGeom = new THREE.CylinderGeometry(0.08, 0.11, 0.52, 8);
+    const stubDeckGeom = new THREE.CylinderGeometry(0.85, 0.95, 0.24, 8);
+    stubDeckGeom.scale(1.1, 1, 1.55);
 
     rootDeckMaterial.emissive.set(DARK_CHRONO_COLORS.CHRONO_CYAN);
-    rootDeckMaterial.emissiveIntensity = 0.22;
+    rootDeckMaterial.emissiveIntensity = 0.18;
 
     return {
-      geometries: [rootDeckGeom, rootRailGeom, rootRailBarGeom, stubGeom],
-      rootDeckGeom,
-      rootRailGeom,
-      rootRailBarGeom,
-      stubGeom,
-      rootDeckMat: rootDeckMaterial,
-      rootRailMat: rootRailMaterial,
-      stubMat: stubMaterial,
+      geometries: [braidedRootsGeom, plankGeom, railTubeGeom, railPostGeom, stubDeckGeom],
+      braidedRootsGeom,
+      plankGeom,
+      railTubeGeom,
+      railPostGeom,
+      stubDeckGeom,
     };
-  }, [rootDeckMaterial, rootRailMaterial, stubMaterial]);
+  }, [rootDeckMaterial]);
 
   useEffect(() => {
     return () => {
@@ -733,15 +648,11 @@ export function BridgeView({
       const s = THREE.MathUtils.lerp(rootSpanRef.current.scale.x, targetRootScale, smooth);
       rootSpanRef.current.scale.set(s, 1, s);
       rootSpanRef.current.visible = s > 0.02;
-      resources.rootDeckMat.emissiveIntensity =
-        0.18 + Math.sin(clock.elapsedTime * 3) * 0.08;
+      rootDeckMaterial.emissiveIntensity = 0.15 + Math.sin(clock.elapsedTime * 3) * 0.07;
     }
 
     if (brokenGroupRef.current) {
       brokenGroupRef.current.visible = !isTraversable;
-      const stubColor =
-        era === 'PAST' ? '#C18A4D' : era === 'PRESENT' ? '#9FB9C5' : '#A8A4C8';
-      resources.stubMat.color.set(stubColor);
     }
   });
 
@@ -753,29 +664,36 @@ export function BridgeView({
       ringRadius={1.85}
     >
       <group ref={rootSpanRef}>
-        {Array.from({ length: 7 }, (_, index) => (
-          <mesh
-            key={`root-plank-${index}`}
-            geometry={resources.rootDeckGeom}
-            material={resources.rootDeckMat}
-            position={[-2.31 + index * 0.77, 0.08, 0]}
-            receiveShadow
-            castShadow
-          />
-        ))}
-        {[-1.15, 1.15].map((z) => (
-          <group key={`root-rail-${z}`} position={[0, 0.22, z]}>
+        <mesh
+          geometry={resources.braidedRootsGeom}
+          material={rootDeckMaterial}
+          position={[0, -0.04, 0]}
+          receiveShadow
+          castShadow
+        />
+        {Array.from({ length: 11 }, (_, index) => {
+          const x = -2.2 + index * 0.44;
+          const archY = 0.1 + (1 - (x / 2.6) * (x / 2.6)) * 0.14;
+          return (
             <mesh
-              geometry={resources.rootRailBarGeom}
-              material={resources.rootRailMat}
+              key={`root-plank-${index}`}
+              geometry={resources.plankGeom}
+              material={rootRailMaterial}
+              position={[x, archY, 0]}
+              receiveShadow
               castShadow
             />
-            {[-2.3, 0, 2.3].map((x) => (
+          );
+        })}
+        {[-1.18, 1.18].map((z) => (
+          <group key={`root-rail-${z}`} position={[0, 0.18, z]}>
+            <mesh geometry={resources.railTubeGeom} material={rootRailMaterial} castShadow />
+            {[-2.2, 0, 2.2].map((x) => (
               <mesh
-                key={`rail-log-${x}`}
-                geometry={resources.rootRailGeom}
-                material={resources.rootRailMat}
-                position={[x, 0, 0]}
+                key={`rail-post-${x}`}
+                geometry={resources.railPostGeom}
+                material={rootRailMaterial}
+                position={[x, 0.12, 0]}
                 castShadow
               />
             ))}
@@ -785,18 +703,18 @@ export function BridgeView({
 
       <group ref={brokenGroupRef}>
         <mesh
-          geometry={resources.stubGeom}
-          material={resources.stubMat}
-          position={[-1.75, 0.05, 0]}
-          rotation={[0, 0, -0.12]}
+          geometry={resources.stubDeckGeom}
+          material={stubMaterial}
+          position={[-1.75, 0.02, 0]}
+          rotation={[0, 0, -0.14]}
           castShadow
           receiveShadow
         />
         <mesh
-          geometry={resources.stubGeom}
-          material={resources.stubMat}
-          position={[1.75, 0.03, 0]}
-          rotation={[0, 0, 0.14]}
+          geometry={resources.stubDeckGeom}
+          material={stubMaterial}
+          position={[1.75, 0.0, 0]}
+          rotation={[0, 0, 0.16]}
           castShadow
           receiveShadow
         />
@@ -817,51 +735,54 @@ export function ChronoAnchorView({
   flags: ObjectVisualFlags;
 }) {
   const crystalRef = useRef<THREE.Mesh>(null);
-  const ringRef = useRef<THREE.Group>(null);
-  const ringCubesRef = useRef<THREE.InstancedMesh>(null);
+  const outerRingRef = useRef<THREE.Mesh>(null);
+  const innerRingRef = useRef<THREE.Mesh>(null);
   const beamRef = useRef<THREE.Mesh>(null);
-  const scratch = useMemo(() => new THREE.Object3D(), []);
+
   const isActive = eraState.anchorState === 'ACTIVE';
   const targetColor = useMemo(
-    () => new THREE.Color(isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#C4DDE2'),
+    () => new THREE.Color(isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#A8C8D2'),
     [isActive],
   );
   const targetEmissive = useMemo(
-    () => new THREE.Color(isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#476C77'),
+    () => new THREE.Color(isActive ? DARK_CHRONO_COLORS.CHRONO_CYAN : '#3A5E6A'),
     [isActive],
   );
 
-  const resources = useMemo(() => {
-    const baseGeom = new THREE.BoxGeometry(1.5, 0.9, 1.5);
-    const collarGeom = new THREE.BoxGeometry(0.9, 0.25, 0.9);
-    const crystalGeom = new THREE.BoxGeometry(0.72, 0.72, 0.72);
-    const ringCubeGeom = new THREE.BoxGeometry(0.24, 0.22, 0.16);
-    const beamGeom = new THREE.CylinderGeometry(0.08, 0.32, 4.8, 8, 1, true);
+  const stoneMat = usePbrMaterial({
+    kind: 'stone',
+    color: '#6C7A89',
+    roughness: 0.72,
+  });
 
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: '#8BA8B8',
-      roughness: 1,
-      flatShading: true,
-    });
+  const resources = useMemo(() => {
+    const baseGeom = new THREE.CylinderGeometry(0.85, 1.05, 0.65, 8);
+    const stepGeom = new THREE.CylinderGeometry(0.62, 0.78, 0.35, 8);
+    const collarGeom = new THREE.CylinderGeometry(0.45, 0.56, 0.22, 12);
+    const crystalGeom = new THREE.OctahedronGeometry(0.42, 1);
+    crystalGeom.scale(0.8, 1.35, 0.8);
+    const outerGimbalGeom = new THREE.TorusGeometry(0.92, 0.055, 10, 32);
+    const innerGimbalGeom = new THREE.TorusGeometry(0.7, 0.045, 10, 28);
+    const beamGeom = new THREE.CylinderGeometry(0.08, 0.36, 5.2, 12, 1, true);
+
     const collarMat = new THREE.MeshStandardMaterial({
       color: DARK_CHRONO_COLORS.ANTIQUE_GOLD,
-      metalness: 0.35,
-      roughness: 0.5,
-      flatShading: true,
+      metalness: 0.78,
+      roughness: 0.28,
     });
     const crystalMat = new THREE.MeshStandardMaterial({
-      color: '#C4DDE2',
-      emissive: '#476C77',
-      emissiveIntensity: 0.28,
-      roughness: 1,
-      flatShading: true,
+      color: '#A8C8D2',
+      emissive: '#3A5E6A',
+      emissiveIntensity: 0.35,
+      roughness: 0.16,
+      metalness: 0.2,
     });
     const ringMat = new THREE.MeshStandardMaterial({
-      color: '#81DAD8',
+      color: '#7CE0DC',
       emissive: '#42D9D0',
-      emissiveIntensity: 0.12,
-      roughness: 0.72,
-      flatShading: true,
+      emissiveIntensity: 0.25,
+      roughness: 0.32,
+      metalness: 0.65,
     });
     const beamMat = new THREE.MeshBasicMaterial({
       color: '#42D9D0',
@@ -872,14 +793,15 @@ export function ChronoAnchorView({
     });
 
     return {
-      geometries: [baseGeom, collarGeom, crystalGeom, ringCubeGeom, beamGeom],
-      materials: [baseMat, collarMat, crystalMat, ringMat, beamMat],
+      geometries: [baseGeom, stepGeom, collarGeom, crystalGeom, outerGimbalGeom, innerGimbalGeom, beamGeom],
+      materials: [collarMat, crystalMat, ringMat, beamMat],
       baseGeom,
+      stepGeom,
       collarGeom,
       crystalGeom,
-      ringCubeGeom,
+      outerGimbalGeom,
+      innerGimbalGeom,
       beamGeom,
-      baseMat,
       collarMat,
       crystalMat,
       ringMat,
@@ -895,51 +817,39 @@ export function ChronoAnchorView({
   }, [resources]);
 
   useEffect(() => {
-    resources.ringMat.color.set(era === 'FUTURE' ? '#9A8BE8' : '#81DAD8');
+    resources.ringMat.color.set(era === 'FUTURE' ? '#A894F2' : '#7CE0DC');
     resources.ringMat.emissive.set(era === 'FUTURE' ? '#8B70D9' : '#42D9D0');
   }, [era, resources]);
-
-  useEffect(() => {
-    if (!ringCubesRef.current) return;
-    for (let index = 0; index < 8; index += 1) {
-      const angle = index * Math.PI / 4;
-      scratch.position.set(Math.cos(angle) * 0.96, 2.45, Math.sin(angle) * 0.96);
-      scratch.rotation.set(0, -angle, 0);
-      scratch.scale.setScalar(1);
-      scratch.updateMatrix();
-      ringCubesRef.current.setMatrixAt(index, scratch.matrix);
-    }
-    ringCubesRef.current.instanceMatrix.needsUpdate = true;
-  }, [scratch]);
 
   useFrame(({ clock }, delta) => {
     const dt = Math.min(delta, 0.05);
     const smooth = 1 - Math.exp(-6 * dt);
+    const t = clock.elapsedTime;
 
     if (crystalRef.current) {
       crystalRef.current.rotation.y += dt * (isActive ? 1.4 : 0.4);
-      crystalRef.current.position.y =
-        1.75 + Math.sin(clock.elapsedTime * 2.2) * (isActive ? 0.14 : 0.04);
+      crystalRef.current.position.y = 1.9 + Math.sin(t * 2.2) * (isActive ? 0.14 : 0.04);
+    }
+    if (outerRingRef.current) {
+      outerRingRef.current.rotation.y = t * (isActive ? 0.8 : 0.25);
+      outerRingRef.current.rotation.x = Math.sin(t * 0.6) * 0.25;
+    }
+    if (innerRingRef.current) {
+      innerRingRef.current.rotation.z = -t * (isActive ? 1.05 : 0.32);
+      innerRingRef.current.rotation.x = Math.cos(t * 0.7) * 0.45;
     }
 
     resources.crystalMat.color.lerp(targetColor, smooth);
     resources.crystalMat.emissive.lerp(targetEmissive, smooth);
     resources.crystalMat.emissiveIntensity = THREE.MathUtils.lerp(
       resources.crystalMat.emissiveIntensity,
-      isActive ? 0.95 + Math.sin(clock.elapsedTime * 3.5) * 0.15 : 0.15,
+      isActive ? 1.15 + Math.sin(t * 3.5) * 0.18 : 0.2,
       smooth,
     );
-    resources.ringMat.emissiveIntensity = isActive
-      ? 0.72 + Math.sin(clock.elapsedTime * 3.1) * 0.18
-      : 0.1;
-    if (ringRef.current) {
-      ringRef.current.rotation.y = clock.elapsedTime * (isActive ? 0.55 : 0.24);
-    }
+    resources.ringMat.emissiveIntensity = isActive ? 0.72 + Math.sin(t * 3.1) * 0.18 : 0.15;
     if (beamRef.current) {
       beamRef.current.visible = isActive;
-      resources.beamMat.opacity = isActive
-        ? 0.2 + Math.sin(clock.elapsedTime * 2.7) * 0.08
-        : 0;
+      resources.beamMat.opacity = isActive ? 0.22 + Math.sin(t * 2.7) * 0.08 : 0;
     }
   });
 
@@ -947,43 +857,16 @@ export function ChronoAnchorView({
     <InteractiveWrapper
       id={obj.id}
       position={obj.position}
-      flags={{ ...flags, hintHeight: 2.7 }}
+      flags={{ ...flags, hintHeight: 2.8 }}
       ringRadius={1.25}
     >
-      <mesh
-        geometry={resources.baseGeom}
-        material={resources.baseMat}
-        position={[0, 0.45, 0]}
-        castShadow
-        receiveShadow
-      />
-      <mesh
-        geometry={resources.collarGeom}
-        material={resources.collarMat}
-        position={[0, 1.0, 0]}
-        castShadow
-      />
-      <group ref={ringRef}>
-        <instancedMesh
-          ref={ringCubesRef}
-          args={[resources.ringCubeGeom, resources.ringMat, 8]}
-          castShadow
-        />
-      </group>
-      <mesh
-        ref={beamRef}
-        geometry={resources.beamGeom}
-        material={resources.beamMat}
-        position={[0, 4.6, 0]}
-        visible={false}
-      />
-      <mesh
-        ref={crystalRef}
-        geometry={resources.crystalGeom}
-        material={resources.crystalMat}
-        position={[0, 1.75, 0]}
-        castShadow
-      />
+      <mesh geometry={resources.baseGeom} material={stoneMat} position={[0, 0.32, 0]} castShadow receiveShadow />
+      <mesh geometry={resources.stepGeom} material={stoneMat} position={[0, 0.78, 0]} castShadow receiveShadow />
+      <mesh geometry={resources.collarGeom} material={resources.collarMat} position={[0, 1.06, 0]} castShadow />
+      <mesh ref={outerRingRef} geometry={resources.outerGimbalGeom} material={resources.ringMat} position={[0, 1.9, 0]} castShadow />
+      <mesh ref={innerRingRef} geometry={resources.innerGimbalGeom} material={resources.collarMat} position={[0, 1.9, 0]} castShadow />
+      <mesh ref={beamRef} geometry={resources.beamGeom} material={resources.beamMat} position={[0, 4.6, 0]} visible={false} />
+      <mesh ref={crystalRef} geometry={resources.crystalGeom} material={resources.crystalMat} position={[0, 1.9, 0]} castShadow />
     </InteractiveWrapper>
   );
 }
@@ -996,43 +879,46 @@ export function EnergyWellView({
   flags: ObjectVisualFlags;
 }) {
   const orbRef = useRef<THREE.Mesh>(null);
+  const ringRef = useRef<THREE.Mesh>(null);
+  const stoneMat = usePbrMaterial({ kind: 'stone', color: '#6E7F8A', roughness: 0.72 });
 
   const resources = useMemo(() => {
-    const pedGeom = new THREE.BoxGeometry(1.2, 0.25, 1.2);
-    const orbGeom = new THREE.BoxGeometry(0.55, 0.55, 0.55);
-    const pedMat = new THREE.MeshStandardMaterial({
-      color: '#8CAAB6',
-      roughness: 1,
-      flatShading: true,
-    });
+    const pedGeom = new THREE.CylinderGeometry(0.68, 0.82, 0.3, 8);
+    const orbGeom = new THREE.IcosahedronGeometry(0.32, 2);
+    const ringGeom = new THREE.TorusGeometry(0.48, 0.04, 8, 24);
     const orbMat = new THREE.MeshStandardMaterial({
       color: DARK_CHRONO_COLORS.CHRONO_CYAN,
       emissive: DARK_CHRONO_COLORS.CHRONO_CYAN,
-      emissiveIntensity: 0.95,
-      roughness: 0.2,
-      flatShading: true,
+      emissiveIntensity: 1.0,
+      roughness: 0.16,
+      metalness: 0.25,
     });
-    return { pedGeom, orbGeom, pedMat, orbMat };
+    return { pedGeom, orbGeom, ringGeom, orbMat };
   }, []);
 
   useEffect(() => {
     return () => {
       resources.pedGeom.dispose();
       resources.orbGeom.dispose();
-      resources.pedMat.dispose();
+      resources.ringGeom.dispose();
       resources.orbMat.dispose();
     };
   }, [resources]);
 
   useFrame(({ clock }) => {
-    if (!orbRef.current) return;
-    orbRef.current.rotation.y = clock.elapsedTime * 1.8;
-    orbRef.current.position.y = 0.88 + Math.sin(clock.elapsedTime * 3.0) * 0.12;
+    const t = clock.elapsedTime;
+    if (orbRef.current) {
+      orbRef.current.rotation.y = t * 1.6;
+      orbRef.current.position.y = 0.92 + Math.sin(t * 3.0) * 0.12;
+    }
+    if (ringRef.current) {
+      ringRef.current.rotation.x = Math.PI * 0.35 + Math.sin(t * 1.4) * 0.2;
+      ringRef.current.rotation.z = t * 1.2;
+      ringRef.current.position.y = 0.92 + Math.sin(t * 3.0) * 0.12;
+    }
   });
 
-  if (well.consumed) {
-    return null;
-  }
+  if (well.consumed) return null;
 
   return (
     <InteractiveWrapper
@@ -1041,19 +927,9 @@ export function EnergyWellView({
       flags={{ ...flags, hintHeight: 1.9 }}
       ringRadius={0.95}
     >
-      <mesh
-        geometry={resources.pedGeom}
-        material={resources.pedMat}
-        position={[0, 0.125, 0]}
-        receiveShadow
-      />
-      <mesh
-        ref={orbRef}
-        geometry={resources.orbGeom}
-        material={resources.orbMat}
-        position={[0, 0.88, 0]}
-        castShadow
-      />
+      <mesh geometry={resources.pedGeom} material={stoneMat} position={[0, 0.15, 0]} receiveShadow castShadow />
+      <mesh ref={ringRef} geometry={resources.ringGeom} material={resources.orbMat} position={[0, 0.92, 0]} />
+      <mesh ref={orbRef} geometry={resources.orbGeom} material={resources.orbMat} position={[0, 0.92, 0]} castShadow />
     </InteractiveWrapper>
   );
 }
@@ -1065,37 +941,17 @@ export function LandmarkView({
   obj: WorldObject;
   flags: ObjectVisualFlags;
 }) {
+  const stoneMat = usePbrMaterial({ kind: 'stone', color: '#7D8A91', roughness: 0.8 });
   const resources = useMemo(() => {
-    const geom = new THREE.BoxGeometry(0.85, 1.8, 0.85);
-    const mat = new THREE.MeshStandardMaterial({
-      color: '#93A7AC',
-      roughness: 1,
-      flatShading: true,
-    });
-    return { geom, mat };
+    const geom = new THREE.CylinderGeometry(0.32, 0.52, 2.0, 8);
+    return { geom };
   }, []);
 
-  useEffect(() => {
-    return () => {
-      resources.geom.dispose();
-      resources.mat.dispose();
-    };
-  }, [resources]);
+  useEffect(() => () => resources.geom.dispose(), [resources]);
 
   return (
-    <InteractiveWrapper
-      id={obj.id}
-      position={obj.position}
-      flags={flags}
-      ringRadius={1.1}
-    >
-      <mesh
-        geometry={resources.geom}
-        material={resources.mat}
-        position={[0, 0.9, 0]}
-        castShadow
-        receiveShadow
-      />
+    <InteractiveWrapper id={obj.id} position={obj.position} flags={flags} ringRadius={1.1}>
+      <mesh geometry={resources.geom} material={stoneMat} position={[0, 1.0, 0]} castShadow receiveShadow />
     </InteractiveWrapper>
   );
 }
@@ -1109,39 +965,74 @@ export function StateObjectView({
   eraState: EraObjectState;
   flags: ObjectVisualFlags;
 }) {
+  const isInteractiveGlow =
+    eraState.canExtractTime ||
+    eraState.canReceiveTime ||
+    eraState.isInspectableClue ||
+    eraState.stateKey === 'READY' ||
+    eraState.anchorState === 'ACTIVE';
+
   const resources = useMemo(() => {
-    const boxGeom = new THREE.BoxGeometry(1, 1, 1);
-    const cylinderGeom = new THREE.CylinderGeometry(0.55, 0.75, 0.35, 7);
+    const baseGeom = new THREE.CylinderGeometry(0.62, 0.78, 0.42, 8);
+    const leverGeom = new THREE.CylinderGeometry(0.08, 0.12, 0.78, 8);
+    const gearGeom = new THREE.TorusGeometry(0.38, 0.08, 8, 16);
+    const platformGeom = new THREE.CylinderGeometry(1.65, 1.8, 0.24, 12);
+    const platformRimGeom = new THREE.TorusGeometry(1.55, 0.07, 8, 24);
+    platformRimGeom.rotateX(Math.PI / 2);
     const planeGeom = new THREE.PlaneGeometry(1, 1);
-    const crystalGeom = new THREE.DodecahedronGeometry(0.42, 0);
+    const crystalGeom = new THREE.OctahedronGeometry(0.38, 1);
+
+    const glowHex = eraState.canExtractTime
+      ? '#42D9D0'
+      : eraState.isInspectableClue ||
+          eraState.canReceiveTime ||
+          eraState.stateKey === 'READY'
+        ? '#D6A84F'
+        : '#1A626A';
+
     const material = new THREE.MeshStandardMaterial({
-      color: eraState.isWalkable ? '#42BFC2' : '#A7BBC1',
-      emissive: eraState.isWalkable ? '#1A626A' : '#000000',
-      emissiveIntensity: eraState.isWalkable ? 0.4 : 0,
-      roughness: 1,
+      color: eraState.isWalkable ? '#42BFC2' : '#7D8E99',
+      emissive: eraState.isWalkable || isInteractiveGlow ? glowHex : '#000000',
+      emissiveIntensity: eraState.isWalkable ? 0.42 : isInteractiveGlow ? 0.35 : 0,
+      roughness: 0.55,
+      metalness: 0.25,
       transparent: !eraState.isSolid,
-      opacity: eraState.isSolid ? 1 : 0.72,
-      flatShading: true,
+      opacity: eraState.isSolid ? 1 : 0.74,
       side: THREE.DoubleSide,
     });
     const accentMaterial = new THREE.MeshStandardMaterial({
-      color: '#F3CB62',
-      emissive: eraState.isWalkable ? '#42BFC2' : '#000000',
-      emissiveIntensity: eraState.isWalkable ? 0.35 : 0,
-      roughness: 1,
-      flatShading: true,
+      color: eraState.canExtractTime ? '#42D9D0' : '#D6A84F',
+      emissive: eraState.isWalkable || isInteractiveGlow ? glowHex : '#1E2430',
+      emissiveIntensity: isInteractiveGlow ? 1.15 : eraState.isWalkable ? 0.55 : 0.08,
+      roughness: 0.3,
+      metalness: 0.72,
     });
-    return { boxGeom, cylinderGeom, planeGeom, crystalGeom, material, accentMaterial };
-  }, [eraState.isSolid, eraState.isWalkable]);
+    return {
+      geometries: [baseGeom, leverGeom, gearGeom, platformGeom, platformRimGeom, planeGeom, crystalGeom],
+      materials: [material, accentMaterial],
+      baseGeom,
+      leverGeom,
+      gearGeom,
+      platformGeom,
+      platformRimGeom,
+      planeGeom,
+      crystalGeom,
+      material,
+      accentMaterial,
+    };
+  }, [
+    isInteractiveGlow,
+    eraState.isSolid,
+    eraState.isWalkable,
+    eraState.canExtractTime,
+    eraState.canReceiveTime,
+    eraState.isInspectableClue,
+  ]);
 
   useEffect(() => {
     return () => {
-      resources.boxGeom.dispose();
-      resources.cylinderGeom.dispose();
-      resources.planeGeom.dispose();
-      resources.crystalGeom.dispose();
-      resources.material.dispose();
-      resources.accentMaterial.dispose();
+      for (const g of resources.geometries) g.dispose();
+      for (const m of resources.materials) m.dispose();
     };
   }, [resources]);
 
@@ -1150,40 +1041,18 @@ export function StateObjectView({
     case 'MECHANISM':
       view = (
         <>
-          <mesh
-            geometry={resources.cylinderGeom}
-            material={resources.material}
-            position={[0, 0.35, 0]}
-            castShadow
-          />
-          <mesh
-            geometry={resources.boxGeom}
-            material={resources.accentMaterial}
-            position={[0, 0.78, 0]}
-            scale={[0.22, 0.7, 0.22]}
-            castShadow
-          />
+          <mesh geometry={resources.baseGeom} material={resources.material} position={[0, 0.21, 0]} castShadow receiveShadow />
+          <mesh geometry={resources.leverGeom} material={resources.accentMaterial} position={[0, 0.76, 0]} castShadow />
+          <mesh geometry={resources.gearGeom} material={resources.accentMaterial} position={[0, 0.92, 0]} castShadow />
         </>
       );
       break;
     case 'PLATFORM':
       view = (
         <>
-          <mesh
-            geometry={resources.boxGeom}
-            material={resources.material}
-            position={[0, 0.12, 0]}
-            scale={[3.2, 0.24, 2.4]}
-            receiveShadow
-          />
+          <mesh geometry={resources.platformGeom} material={resources.material} position={[0, 0.12, 0]} receiveShadow castShadow />
           {eraState.isWalkable && (
-            <mesh
-              geometry={resources.boxGeom}
-              material={resources.accentMaterial}
-              position={[0, 0.28, 0]}
-              scale={[3, 0.08, 2.2]}
-              receiveShadow
-            />
+            <mesh geometry={resources.platformRimGeom} material={resources.accentMaterial} position={[0, 0.26, 0]} />
           )}
         </>
       );
@@ -1191,58 +1060,25 @@ export function StateObjectView({
     case 'ENDING_PEDESTAL':
       view = (
         <>
-          <mesh
-            geometry={resources.cylinderGeom}
-            material={resources.material}
-            position={[0, 0.3, 0]}
-            scale={[1.3, 2, 1.3]}
-            castShadow
-            receiveShadow
-          />
-          <mesh
-            geometry={resources.crystalGeom}
-            material={resources.accentMaterial}
-            position={[0, 1.2, 0]}
-            castShadow
-          />
+          <mesh geometry={resources.baseGeom} material={resources.material} position={[0, 0.36, 0]} scale={[1.2, 1.8, 1.2]} castShadow receiveShadow />
+          <mesh geometry={resources.crystalGeom} material={resources.accentMaterial} position={[0, 1.32, 0]} castShadow />
         </>
       );
       break;
     case 'ENERGY_WELL':
       view = (
         <>
-          <mesh
-            geometry={resources.cylinderGeom}
-            material={resources.material}
-            position={[0, 0.18, 0]}
-            receiveShadow
-          />
-          <mesh
-            geometry={resources.crystalGeom}
-            material={resources.accentMaterial}
-            position={[0, 0.85, 0]}
-          />
+          <mesh geometry={resources.baseGeom} material={resources.material} position={[0, 0.18, 0]} receiveShadow />
+          <mesh geometry={resources.crystalGeom} material={resources.accentMaterial} position={[0, 0.88, 0]} />
         </>
       );
       break;
     case 'RIVER':
       view = (
         <>
-          <mesh
-            geometry={resources.planeGeom}
-            material={resources.material}
-            position={[0, -0.18, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            scale={[4, 8, 1]}
-          />
+          <mesh geometry={resources.planeGeom} material={resources.material} position={[0, -0.18, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[4, 8, 1]} />
           {eraState.isWalkable && (
-            <mesh
-              geometry={resources.boxGeom}
-              material={resources.accentMaterial}
-              position={[0, 0.05, 0]}
-              scale={[4, 0.18, 2.8]}
-              receiveShadow
-            />
+            <mesh geometry={resources.platformGeom} material={resources.accentMaterial} position={[0, 0.06, 0]} scale={[1.2, 0.7, 0.9]} receiveShadow />
           )}
         </>
       );
@@ -1250,14 +1086,17 @@ export function StateObjectView({
     case 'LANDMARK':
     default:
       view = (
-        <mesh
-          geometry={resources.boxGeom}
-          material={resources.material}
-          position={[0, 0.9, 0]}
-          scale={[0.85, 1.8, 0.85]}
-          castShadow
-          receiveShadow
-        />
+        <>
+          <mesh geometry={resources.baseGeom} material={resources.material} position={[0, 0.25, 0]} castShadow receiveShadow />
+          <mesh geometry={resources.leverGeom} material={resources.material} position={[0, 0.95, 0]} scale={[2.1, 1.5, 2.1]} castShadow receiveShadow />
+          <mesh
+            geometry={eraState.isInspectableClue ? resources.crystalGeom : resources.gearGeom}
+            material={resources.accentMaterial}
+            position={[0, 1.72, 0]}
+            scale={eraState.isInspectableClue ? [0.75, 0.75, 0.75] : [0.65, 0.65, 0.65]}
+            castShadow
+          />
+        </>
       );
   }
 

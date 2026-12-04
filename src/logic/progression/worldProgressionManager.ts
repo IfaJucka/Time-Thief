@@ -9,6 +9,7 @@ import {
   ENDING_IDS,
   LEVELS_PER_WORLD,
   MVP_LEVEL_ID,
+  PLAYABLE_RELEASE_LEVEL_COUNT,
   SAVE_SCHEMA_VERSION,
   TOTAL_LEVELS,
   WORLD_IDS,
@@ -132,6 +133,7 @@ export class WorldProgressionManager {
   private readonly clock: LogicClock;
   private readonly metadata: EventMetadataFactory;
   private readonly worldDefinitions: readonly WorldDefinition[];
+  private readonly allowUnreleasedCampaign: boolean;
 
   constructor(
     options: LogicEngineOptions = {},
@@ -144,6 +146,7 @@ export class WorldProgressionManager {
       options.metadata ??
       createEventMetadataFactory(this.clock);
     this.worldDefinitions = worldDefinitions;
+    this.allowUnreleasedCampaign = options.allowUnreleasedCampaign ?? false;
   }
 
   /** Returns the deeply frozen world definitions known to this manager. */
@@ -294,11 +297,15 @@ export class WorldProgressionManager {
       completedAtMs: completionInfo.completedAtMs,
     };
 
-    // Unlock next level only if its parent world is already unlocked (never prematurely unlock next world)
+    // Unlock next level only if its parent world is unlocked AND within playable scope
     const nextLevelId = level.reward.unlocksNextLevelId;
     if (nextLevelId) {
       const nextLevelRecord = next.levels[nextLevelId];
-      if (nextLevelRecord && nextLevelRecord.status === 'LOCKED') {
+      const withinPlayableScope =
+        this.allowUnreleasedCampaign ||
+        (nextLevelRecord !== undefined &&
+          nextLevelRecord.levelNumber <= PLAYABLE_RELEASE_LEVEL_COUNT);
+      if (nextLevelRecord && withinPlayableScope && nextLevelRecord.status === 'LOCKED') {
         const targetWorld = next.worlds[nextLevelRecord.worldId];
         if (targetWorld && targetWorld.status !== 'LOCKED') {
           nextLevelRecord.status = 'UNLOCKED';
@@ -428,6 +435,119 @@ export class WorldProgressionManager {
       events: emittedEvents,
       worldCompletedNow,
     };
+  }
+
+  /**
+   * Clamps any restored or persisted progression record to the 6-level release
+   * boundary (World 1 Levels 1–5 + World 2 Level 6), keeping Levels 7–25 and
+   * Worlds 3–5 locked cleanly without corrupting valid progress on Levels 1–6.
+   */
+  clampToPlayableScope(progression: WorldProgressState): WorldProgressState {
+    if (this.allowUnreleasedCampaign) {
+      return progression;
+    }
+
+    const next = cloneJson(progression);
+
+    for (const record of Object.values(next.levels)) {
+      if (record.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT) {
+        record.status = 'LOCKED';
+        record.stars = 0;
+        record.bestRemainingEnergy = null;
+        record.actionsTaken = null;
+        record.bestCompletionMs = null;
+        record.objectivesCompleted = 0;
+        record.collectiblesFound = [];
+        record.completedAtMs = null;
+      }
+    }
+
+    for (const worldDef of this.worldDefinitions) {
+      const worldProgress = next.worlds[worldDef.id];
+      if (!worldProgress) continue;
+
+      if (worldDef.worldNumber > 2) {
+        worldProgress.status = 'LOCKED';
+        worldProgress.unlockedLevelIds = [];
+        worldProgress.completedLevelIds = [];
+        worldProgress.completedLevelCount = 0;
+        worldProgress.completionPercentage = 0;
+        worldProgress.starsEarned = 0;
+        worldProgress.chronoFragmentCollected = false;
+        continue;
+      }
+
+      const unlockedIds = worldDef.levelIds.filter((id) => {
+        const lvl = next.levels[id];
+        return lvl && lvl.levelNumber <= PLAYABLE_RELEASE_LEVEL_COUNT && (lvl.status === 'UNLOCKED' || lvl.status === 'COMPLETED');
+      });
+      const completedIds = worldDef.levelIds.filter((id) => {
+        const lvl = next.levels[id];
+        return lvl && lvl.levelNumber <= PLAYABLE_RELEASE_LEVEL_COUNT && lvl.status === 'COMPLETED';
+      });
+      const starsEarned = worldDef.levelIds.reduce((sum, id) => {
+        const lvl = next.levels[id];
+        return sum + (lvl && lvl.levelNumber <= PLAYABLE_RELEASE_LEVEL_COUNT ? lvl.stars : 0);
+      }, 0);
+
+      worldProgress.unlockedLevelIds = unlockedIds;
+      worldProgress.completedLevelIds = completedIds;
+      worldProgress.completedLevelCount = completedIds.length;
+      worldProgress.completionPercentage = Math.round(
+        (completedIds.length / worldProgress.totalLevels) * 100,
+      );
+      worldProgress.starsEarned = starsEarned;
+
+      if (worldDef.worldNumber === 2) {
+        const world1Complete = next.worlds['world-1']?.status === 'COMPLETED';
+        if (!world1Complete) {
+          worldProgress.status = 'LOCKED';
+        } else if (worldProgress.status === 'COMPLETED') {
+          worldProgress.status = 'UNLOCKED';
+        }
+        worldProgress.chronoFragmentCollected = false;
+      }
+    }
+
+    next.unlockedWorldIds = WORLD_IDS.filter(
+      (id) => next.worlds[id]?.status !== 'LOCKED',
+    );
+    next.completedWorldIds = WORLD_IDS.filter(
+      (id) => next.worlds[id]?.status === 'COMPLETED',
+    );
+    next.collectedFragments = next.completedWorldIds
+      .map((id) => next.worlds[id]?.chronoFragmentId)
+      .filter((fid): fid is ChronoFragmentId => Boolean(fid));
+
+    const playableTotalCompleted = Object.values(next.levels).filter(
+      (record) =>
+        record.levelNumber <= PLAYABLE_RELEASE_LEVEL_COUNT &&
+        record.status === 'COMPLETED',
+    ).length;
+    next.totalCompletedLevels = playableTotalCompleted;
+    next.overallCompletionPercentage = Math.round(
+      (playableTotalCompleted / TOTAL_LEVELS) * 100,
+    );
+
+    const activeRecord = next.levels[next.currentLevelId];
+    if (
+      !activeRecord ||
+      activeRecord.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT ||
+      activeRecord.status === 'LOCKED'
+    ) {
+      const unlockedPlayable = Object.values(next.levels)
+        .filter(
+          (record) =>
+            record.levelNumber <= PLAYABLE_RELEASE_LEVEL_COUNT &&
+            record.status !== 'LOCKED',
+        )
+        .sort((a, b) => b.levelNumber - a.levelNumber)[0];
+
+      next.currentLevelId = unlockedPlayable?.levelId ?? MVP_LEVEL_ID;
+      next.currentWorldId = unlockedPlayable?.worldId ?? 'world-1';
+    }
+
+    return next;
   }
 
   /**

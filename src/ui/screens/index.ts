@@ -15,3 +15,6 @@ export type { LevelSelectProps } from './LevelSelect';
 
 export { LevelCompletionScreen } from './LevelCompletionScreen';
 export type { LevelCompletionScreenProps } from './LevelCompletionScreen';
+
+export { EndingScreen } from './EndingScreen';
+export type { EndingScreenProps } from './EndingScreen';

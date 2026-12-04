@@ -32,6 +32,14 @@ export interface ActionStateTransition {
   readonly nextStateKey: string;
 }
 
+/** Declarative transition triggered when inspecting a clue object in a specific era. */
+export interface InspectStateTransition {
+  readonly objectId: WorldObjectId;
+  readonly era: TimelineEra;
+  readonly nextStateKey: string;
+  readonly requiredObjectiveIds?: readonly string[];
+}
+
 /**
  * Full EraObjectState templates keyed by objectId -> era -> stateKey.
  * Allows CausalRules (which only carry nextStateKey) to resolve full EraObjectState
@@ -56,6 +64,7 @@ export interface ObjectiveRule {
 export interface LevelDataBundle {
   readonly level: LevelDefinition;
   readonly actionTransitions: readonly ActionStateTransition[];
+  readonly inspectTransitions?: readonly InspectStateTransition[];
   readonly stateCatalog: EraStateCatalog;
   readonly objectiveRules: readonly ObjectiveRule[];
 }
@@ -162,6 +171,8 @@ export class ObjectStateEngine {
       nextObjects,
       bundle.level.causalRules,
       bundle.stateCatalog,
+      bundle.actionTransitions,
+      bundle.inspectTransitions,
     );
     events.push(...causalEvents);
 
@@ -197,6 +208,66 @@ export class ObjectStateEngine {
       nextObjects,
       bundle.level.causalRules,
       bundle.stateCatalog,
+      bundle.actionTransitions,
+      bundle.inspectTransitions,
+    );
+    events.push(...causalEvents);
+
+    return {
+      objects: nextObjects,
+      events,
+    };
+  }
+
+  /**
+   * Transitions an inspectable clue object in `era` when matching an `InspectStateTransition`,
+   * emitting OBJECT_STATE_CHANGED and propagating any dependent CausalRules.
+   */
+  applyInspectTransition(
+    objects: Readonly<Record<WorldObjectId, WorldObject>>,
+    bundle: LevelDataBundle,
+    era: TimelineEra,
+    targetObjectId: WorldObjectId,
+    completedObjectiveIds: readonly string[] = [],
+  ): ObjectStateUpdateOutput {
+    const transition = bundle.inspectTransitions?.find(
+      (entry) =>
+        entry.objectId === targetObjectId &&
+        entry.era === era &&
+        (!entry.requiredObjectiveIds ||
+          entry.requiredObjectiveIds.every((reqId) =>
+            completedObjectiveIds.includes(reqId),
+          )),
+    );
+
+    if (!transition) {
+      return {
+        objects: cloneObjectsMap(objects),
+        events: [],
+      };
+    }
+
+    const nextObjects = cloneObjectsMap(objects);
+    const events: ObjectStateChangedEvent[] = [];
+
+    const directEvent = this.setObjectEraState(
+      nextObjects,
+      bundle.stateCatalog,
+      transition.objectId,
+      transition.era,
+      transition.nextStateKey,
+      true,
+    );
+    if (directEvent) {
+      events.push(directEvent);
+    }
+
+    const causalEvents = this.propagateCausalRules(
+      nextObjects,
+      bundle.level.causalRules,
+      bundle.stateCatalog,
+      bundle.actionTransitions,
+      bundle.inspectTransitions,
     );
     events.push(...causalEvents);
 
@@ -221,6 +292,8 @@ export class ObjectStateEngine {
       nextObjects,
       bundle.level.causalRules,
       bundle.stateCatalog,
+      bundle.actionTransitions,
+      bundle.inspectTransitions,
     );
 
     for (const event of events) {
@@ -244,12 +317,22 @@ export class ObjectStateEngine {
             nextObjects,
             bundle.level.causalRules,
             bundle.stateCatalog,
+            bundle.actionTransitions,
+            bundle.inspectTransitions,
           );
         }
       } else if (
         event.type === 'OBJECT_STATE_CHANGED' &&
         event.causedByAction &&
-        event.nextState.anchorState === 'ACTIVE'
+        (event.nextState.anchorState === 'ACTIVE' ||
+          Boolean(
+            bundle.inspectTransitions?.some(
+              (entry) =>
+                entry.objectId === event.objectId &&
+                entry.era === event.era &&
+                entry.nextStateKey === event.nextState.stateKey,
+            ),
+          ))
       ) {
         this.setObjectEraState(
           nextObjects,
@@ -263,6 +346,8 @@ export class ObjectStateEngine {
           nextObjects,
           bundle.level.causalRules,
           bundle.stateCatalog,
+          bundle.actionTransitions,
+          bundle.inspectTransitions,
         );
       }
     }
@@ -274,9 +359,22 @@ export class ObjectStateEngine {
     objects: Record<WorldObjectId, WorldObject>,
     causalRules: readonly CausalRule[],
     stateCatalog: EraStateCatalog,
+    actionTransitions: readonly ActionStateTransition[] = [],
+    inspectTransitions: readonly InspectStateTransition[] = [],
   ): ObjectStateChangedEvent[] {
     const emitted: ObjectStateChangedEvent[] = [];
     const maxPasses = Math.max(1, causalRules.length + 1);
+
+    const protectedKeysByTarget = new Map<string, Set<string>>();
+    for (const t of [...actionTransitions, ...inspectTransitions]) {
+      const key = `${t.objectId}:${t.era}`;
+      let set = protectedKeysByTarget.get(key);
+      if (!set) {
+        set = new Set<string>();
+        protectedKeysByTarget.set(key, set);
+      }
+      set.add(t.nextStateKey);
+    }
 
     for (let pass = 0; pass < maxPasses; pass += 1) {
       let anyChanged = false;
@@ -288,6 +386,19 @@ export class ObjectStateEngine {
         }
         const triggerState = triggerObj.statesByEra[rule.triggerEra];
         if (triggerState.stateKey !== rule.requiredStateKey) {
+          continue;
+        }
+
+        const currentTargetKey =
+          objects[rule.targetObjectId]?.statesByEra[rule.targetEra]?.stateKey;
+        const protectedSet = protectedKeysByTarget.get(
+          `${rule.targetObjectId}:${rule.targetEra}`,
+        );
+        if (
+          currentTargetKey &&
+          protectedSet?.has(currentTargetKey) &&
+          rule.nextStateKey !== currentTargetKey
+        ) {
           continue;
         }
 

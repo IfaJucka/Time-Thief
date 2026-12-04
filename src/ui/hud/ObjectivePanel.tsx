@@ -1,4 +1,5 @@
 import type { GameSessionState } from '../../shared';
+import { CAMPAIGN_LEVELS } from '../data/campaignCatalog';
 
 export interface ObjectivePanelProps {
   sessionState: GameSessionState | null;
@@ -36,6 +37,8 @@ export function ObjectivePanel({
   const activeObjective =
     objectives.find((objective) => !objective.completed) ?? objectives[objectives.length - 1] ?? null;
   const completedCount = objectives.filter((objective) => objective.completed).length;
+  const missionBrief =
+    CAMPAIGN_LEVELS.find((item) => item.id === level.levelId)?.description ?? null;
 
   return (
     <section
@@ -60,6 +63,12 @@ export function ObjectivePanel({
             ? activeObjective.description
             : 'Explore Across Timelines'}
       </h2>
+
+      {!compact && missionBrief ? (
+        <p className="dc-objective-panel__desc" style={{ marginTop: '0.35rem', marginBottom: '0.35rem' }}>
+          {missionBrief}
+        </p>
+      ) : null}
 
       {!compact && objectives.length > 0 ? (
         <ul className="dc-objective-list" aria-label="Objective Checklist">

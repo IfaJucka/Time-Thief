@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { BridgeCommandResponse, UIGameAdapter } from '../../bridge';
-import { DEFAULT_CHARACTER_ID } from '../../shared';
+import { DEFAULT_CHARACTER_ID, PLAYABLE_RELEASE_LEVEL_COUNT } from '../../shared';
 import type {
   CharacterId,
   LevelDefinition,
@@ -47,13 +47,12 @@ export function LevelSelect({
   worldProgress,
   activeCharacterId = DEFAULT_CHARACTER_ID,
   onStartLevel,
-  onPreviewWorld,
+  onPreviewWorld: _onPreviewWorld,
   onBackToWorlds,
   onBackToMainMenu,
 }: LevelSelectProps) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusIsError, setStatusIsError] = useState(false);
-  const [previewCandidate, setPreviewCandidate] = useState<LevelDefinition | null>(null);
 
   const liveProgress =
     worldProgress ??
@@ -73,14 +72,22 @@ export function LevelSelect({
 
   const getLevelProgress = (level: LevelDefinition): LevelProgressRecord => {
     const existing = effectiveProgress.levels[level.id];
+    const beyondPlayable = level.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT;
     if (existing) {
-      return isWorldLocked ? { ...existing, status: 'LOCKED' } : existing;
+      return isWorldLocked || beyondPlayable
+        ? { ...existing, status: 'LOCKED' }
+        : existing;
     }
     return {
       levelId: level.id,
       levelNumber: level.levelNumber,
       worldId: level.worldId,
-      status: isWorldLocked ? 'LOCKED' : level.levelNumber === 1 ? 'UNLOCKED' : 'LOCKED',
+      status:
+        isWorldLocked || beyondPlayable
+          ? 'LOCKED'
+          : level.levelNumber === 1
+            ? 'UNLOCKED'
+            : 'LOCKED',
       stars: 0,
       bestRemainingEnergy: null,
       actionsTaken: null,
@@ -95,10 +102,9 @@ export function LevelSelect({
   const handleStartLevel = (level: LevelDefinition) => {
     setStatusMessage(null);
     setStatusIsError(false);
-    setPreviewCandidate(null);
 
     const record = getLevelProgress(level);
-    if (record.status === 'LOCKED') {
+    if (record.status === 'LOCKED' || level.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT) {
       handleLockedAttempt(level);
       return;
     }
@@ -108,7 +114,6 @@ export function LevelSelect({
       if (!response.ok) {
         setStatusIsError(true);
         setStatusMessage(response.error.message);
-        setPreviewCandidate(level);
         return;
       }
       onStartLevel?.(level, response);
@@ -120,7 +125,13 @@ export function LevelSelect({
 
   const handleLockedAttempt = (level: LevelDefinition) => {
     setStatusIsError(false);
-    setPreviewCandidate(null);
+
+    if (level.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT) {
+      setStatusMessage(
+        `Level ${level.levelNumber} (${level.name}) is locked in this release. Complete Levels 1–6 to reach the Episode I finale.`,
+      );
+      return;
+    }
 
     if (isWorldLocked) {
       setStatusMessage(
@@ -197,19 +208,10 @@ export function LevelSelect({
           {statusMessage ? (
             <div
               role={statusIsError ? 'alert' : 'status'}
-              className={`dc-status-banner ${statusIsError ? 'dc-status-banner--error' : ''} dc-status-banner--with-action`.trim()}
+              className={`dc-status-banner ${statusIsError ? 'dc-status-banner--error' : ''}`.trim()}
               style={{ marginTop: '0.9rem' }}
             >
               <span>{statusMessage}</span>
-              {statusIsError && previewCandidate && onPreviewWorld ? (
-                <Button
-                  variant="chrono"
-                  size="sm"
-                  onClick={() => onPreviewWorld(previewCandidate)}
-                >
-                  Open 3D World Preview
-                </Button>
-              ) : null}
             </div>
           ) : null}
         </Panel>

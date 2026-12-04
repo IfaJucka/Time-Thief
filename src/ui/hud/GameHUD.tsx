@@ -8,6 +8,7 @@ import {
 } from '../../shared';
 import type {
   ChronoActionResult,
+  EndingId,
   GameSessionState,
   LevelCompletionInfo,
   TimelineEra,
@@ -15,6 +16,7 @@ import type {
 } from '../../shared';
 import { Button } from '../components';
 import { exportAndSaveProgress } from '../data/localSaveStorage';
+import { EndingScreen } from '../screens/EndingScreen';
 import { LevelCompletionScreen } from '../screens/LevelCompletionScreen';
 import { ChronoEnergyBar } from './ChronoEnergyBar';
 import { ChronoGuidePanel } from './ChronoGuidePanel';
@@ -31,6 +33,8 @@ export interface GameHUDProps {
   onLevelCompleted?: (completion: LevelCompletionInfo) => void;
   onContinueToNextLevel?: (nextLevelId: string, response?: BridgeCommandResponse) => void;
   onReturnToLevelSelect?: () => void;
+  onReturnToWorldSelect?: () => void;
+  onReturnToMainMenu?: () => void;
   showCompletionOverlay?: boolean;
   showSaveButton?: boolean;
   enableActionHotkeys?: boolean;
@@ -87,6 +91,8 @@ export const GameHUD = memo(function GameHUD({
   onLevelCompleted,
   onContinueToNextLevel,
   onReturnToLevelSelect,
+  onReturnToWorldSelect,
+  onReturnToMainMenu,
   showCompletionOverlay = true,
   showSaveButton = true,
   enableActionHotkeys = true,
@@ -99,6 +105,33 @@ export const GameHUD = memo(function GameHUD({
   const [feedbackIsError, setFeedbackIsError] = useState(false);
   const [isActionPending, setIsActionPending] = useState(false);
   const pendingRef = useRef(false);
+  const prevScreenRef = useRef<string | undefined>(sessionState?.screen);
+  const prevLevelIdRef = useRef<string | undefined>(sessionState?.level.levelId);
+
+  useEffect(() => {
+    const nextScreen = sessionState?.screen;
+    const nextLevelId = sessionState?.level.levelId;
+    if (
+      (prevScreenRef.current === 'PAUSED' && nextScreen === 'PLAYING') ||
+      (prevLevelIdRef.current !== undefined && prevLevelIdRef.current !== nextLevelId)
+    ) {
+      setFeedbackMessage(null);
+      setFeedbackIsError(false);
+    }
+    prevScreenRef.current = nextScreen;
+    prevLevelIdRef.current = nextLevelId;
+  }, [sessionState?.level.levelId, sessionState?.screen]);
+
+  useEffect(() => {
+    if (!feedbackMessage) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setFeedbackMessage(null);
+      setFeedbackIsError(false);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [feedbackMessage]);
 
   const syncSessionState = useCallback((nextState: GameSessionState | null) => {
     setSessionState((prevState) =>
@@ -154,6 +187,9 @@ export const GameHUD = memo(function GameHUD({
           setFeedbackMessage('Tutorial completed — Chrono Core mastery verified.');
         },
         onError(error) {
+          if (bridge.getState()?.screen === 'PAUSED' && error.message === 'GAME_PAUSED') {
+            return;
+          }
           setFeedbackIsError(true);
           setFeedbackMessage(error.message);
         },
@@ -376,9 +412,10 @@ export const GameHUD = memo(function GameHUD({
         const response = uiAdapter.inspectObject(objectId);
         reportBridgeResponse(response, 'Unable to inspect object.');
         if (response.ok) {
-          const obj = sessionState?.level.objects[objectId];
-          const desc =
-            obj && activeEra ? obj.statesByEra[activeEra].description : null;
+          const updatedState = response.state ?? sessionState;
+          const era = updatedState?.timeline.activeEra ?? activeEra;
+          const obj = updatedState?.level.objects[objectId];
+          const desc = obj && era ? obj.statesByEra[era].description : null;
           setFeedbackIsError(false);
           setFeedbackMessage(desc ? `${obj?.name}: ${desc}` : 'Inspecting nearby object.');
         }
@@ -409,6 +446,41 @@ export const GameHUD = memo(function GameHUD({
     setFeedbackIsError(!result.ok);
     setFeedbackMessage(result.message);
   }, [uiAdapter]);
+
+  const handleSelectEnding = useCallback(
+    (endingId: EndingId) => {
+      runGuardedAction(() => {
+        if (!uiAdapter) {
+          setFeedbackIsError(true);
+          setFeedbackMessage('UIGameAdapter is unavailable to select ending.');
+          return;
+        }
+        const response = uiAdapter.selectEnding(endingId);
+        reportBridgeResponse(response, 'Ending selection is not ready yet.');
+      });
+    },
+    [reportBridgeResponse, runGuardedAction, uiAdapter],
+  );
+
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false,
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', syncFs);
+    return () => document.removeEventListener('fullscreenchange', syncFs);
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => undefined);
+    } else {
+      void document.documentElement?.requestFullscreen?.().catch(() => undefined);
+    }
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -448,6 +520,11 @@ export const GameHUD = memo(function GameHUD({
         if (canTransfer) {
           handleTransferTime();
         }
+      } else if (enableActionHotkeys && event.key.toLowerCase() === 'r') {
+        event.preventDefault();
+        if (targetObjectId) {
+          handleInspectObject(targetObjectId);
+        }
       } else if (enableEscapeHotkey && event.key === 'Escape' && !isPaused) {
         event.preventDefault();
         handlePauseClick();
@@ -462,11 +539,13 @@ export const GameHUD = memo(function GameHUD({
     enableActionHotkeys,
     enableEscapeHotkey,
     handleExtractTime,
+    handleInspectObject,
     handlePauseClick,
     handleSelectTimeline,
     handleTransferTime,
     isPaused,
     sessionState?.screen,
+    targetObjectId,
   ]);
 
   const extractTitle = !sessionState
@@ -504,7 +583,24 @@ export const GameHUD = memo(function GameHUD({
 
   if (
     showCompletionOverlay &&
-    sessionState?.screen === 'COMPLETED' &&
+    sessionState?.screen === 'ENDING'
+  ) {
+    return (
+      <EndingScreen
+        selectedEnding={sessionState.selectedEnding}
+        completionInfo={sessionState.completionInfo}
+        worldProgress={sessionState.worldProgress}
+        uiAdapter={uiAdapter}
+        onReturnToWorldSelect={onReturnToWorldSelect ?? onReturnToLevelSelect}
+        onReturnToMainMenu={onReturnToMainMenu}
+      />
+    );
+  }
+
+  if (
+    showCompletionOverlay &&
+    (sessionState?.screen === 'COMPLETED' ||
+      sessionState?.screen === 'WORLD_COMPLETED') &&
     sessionState.completionInfo !== null
   ) {
     return (
@@ -512,6 +608,7 @@ export const GameHUD = memo(function GameHUD({
         completionInfo={sessionState.completionInfo}
         worldProgress={sessionState.worldProgress}
         tutorial={tutorial}
+        isWorldCompleted={sessionState.screen === 'WORLD_COMPLETED'}
         uiAdapter={uiAdapter}
         onContinueToNextLevel={onContinueToNextLevel}
         onReturnToLevelSelect={onReturnToLevelSelect}
@@ -554,6 +651,14 @@ export const GameHUD = memo(function GameHUD({
             dimmed={dimUnrelated}
           />
           <div className="dc-hud-utility-buttons">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleToggleFullscreen}
+              aria-label="Toggle Fullscreen"
+            >
+              {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            </Button>
             {showSaveButton ? (
               <Button
                 variant="secondary"
@@ -596,6 +701,7 @@ export const GameHUD = memo(function GameHUD({
           onActivateAnchor={handleActivateAnchor}
           onCollectEnergyWell={handleCollectEnergyWell}
           onInspectObject={handleInspectObject}
+          onSelectEnding={handleSelectEnding}
         />
 
         <div className="dc-hud-panel dc-chrono-dock" role="region" aria-label="Chrono Core Controls">

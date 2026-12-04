@@ -71,6 +71,12 @@ export {
   BROKEN_BRIDGE_LEVEL,
 } from './data/brokenBridgeLevel';
 
+export {
+  CAMPAIGN_LEVEL_BUNDLES,
+  LEVEL_25_ENDING_OPTIONS,
+  PEDESTAL_TO_ENDING,
+} from './data/campaignLevels';
+
 export { BROKEN_BRIDGE_TUTORIAL_CONFIG } from './data/brokenBridgeTutorial';
 export { WORLD_DEFINITIONS } from './data/worldsCatalog';
 

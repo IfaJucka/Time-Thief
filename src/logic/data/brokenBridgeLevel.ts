@@ -21,7 +21,7 @@ export const BROKEN_BRIDGE_LEVEL: LevelDefinition = deepFreeze({
   worldNumber: 1,
   name: 'The Broken Bridge',
   description:
-    'Cross the fractured river valley by transferring growth time from 1920 into a dormant seed to grow a giant root bridge by 2126.',
+    'Case 01 — The Missing Messenger: Royal courier Rowan vanished beside the Fractured River. Extract growth time in 1920 to grow a root crossing and follow his trail into 2126.',
   difficulty: 'TUTORIAL',
   startingTimeline: 'PAST',
   startingEnergy: CHRONO_CORE_MAX_ENERGY,
@@ -38,19 +38,19 @@ export const BROKEN_BRIDGE_LEVEL: LevelDefinition = deepFreeze({
         id: 'west-bank',
         label: 'West Riverbank',
         position: { x: -5, y: 0, z: 0 },
-        description: 'Starting bank with the ancient mature tree and dormant seed.',
+        description: 'Courier Rowan’s bootprints stop abruptly beside a frost-scarred tree and dormant seed.',
       },
       {
         id: 'river-chasm',
         label: 'Fractured River',
         position: { x: 0, y: 0, z: 0 },
-        description: 'Wide river separating the western woods from the East Bank.',
+        description: 'Shattered river crossing where the courier’s escort collapsed when the Kingdom lost its years.',
       },
       {
         id: 'east-bank',
         label: 'East Riverbank',
         position: { x: 5, y: 0, z: 0 },
-        description: 'Eastern shore holding the Chrono Anchor.',
+        description: 'Eastern ridge holding a Chrono Anchor tuned to the gatehouse road.',
       },
     ],
   },
@@ -333,7 +333,8 @@ export const BROKEN_BRIDGE_LEVEL: LevelDefinition = deepFreeze({
     unlocksNextLevelId: 'forgotten-gate',
     unlocksWorldId: null,
     chronoFragmentId: null,
-    storyNote: 'You bridged the fractured river and unlocked The Forgotten Gate.',
+    storyNote:
+      "You bridged the Fractured River and recovered Courier Rowan's outer-road compass pointing toward The Forgotten Gate.",
   },
   starThresholds: {
     threeStarMinEnergy: 50,
