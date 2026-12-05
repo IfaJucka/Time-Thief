@@ -10,9 +10,9 @@ import {
 } from '../../src/ui';
 
 describe('6-Level Release Scope, Redesign Stories & Persistent Footer', () => {
-  it('renders exact attribution footer "Built for Vibe Forge by SheBuilds" inside root App', () => {
+  it('renders exact attribution footer "Built for Vibe Forge by Team SheBuilds" inside root App', () => {
     const html = renderToStaticMarkup(React.createElement(App));
-    expect(html).toContain('Built for Vibe Forge by SheBuilds');
+    expect(html).toContain('Built for Vibe Forge by Team SheBuilds');
   });
 
   it('keeps Levels 7–25 strictly locked in LevelSelect UI even if world/level flags are tampered', () => {

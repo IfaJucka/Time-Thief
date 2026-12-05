@@ -280,7 +280,7 @@ export function App() {
       </div>
 
       <footer className="dc-global-footer" aria-label="Attribution Footer">
-        Built for Vibe Forge by SheBuilds
+        Built for Vibe Forge by Team SheBuilds
       </footer>
     </div>
   );
