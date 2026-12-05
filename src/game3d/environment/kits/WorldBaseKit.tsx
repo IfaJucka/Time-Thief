@@ -1,37 +1,9 @@
-import { useEffect } from 'react';
-import * as THREE from 'three';
-import { useProceduralMaterial } from '../../materials/proceduralTextures';
-import { TimeProps } from './TimeProps';
+import { ContinuousTerrain } from './ContinuousTerrain';
 import { PropScatter, type PropScatterStyle } from './PropScatter';
+import { RealisticWater } from './RealisticWater';
 import { TerrainFeatureRenderer } from './TerrainFeatureRenderer';
-import { VoxelTerrain } from './VoxelTerrain';
+import { TimeProps } from './TimeProps';
 import type { WorldKitProps } from './types';
-
-function SunkenWater({
-  bounds,
-  color,
-}: {
-  bounds: WorldKitProps['visualDef']['bounds'];
-  color: string;
-}) {
-  const material = useProceduralMaterial('water', color, 16, 1);
-  useEffect(() => {
-    material.transparent = true;
-    material.opacity = 0.38;
-    material.depthWrite = false;
-    material.side = THREE.DoubleSide;
-  }, [material]);
-
-  return (
-    <mesh
-      position={[(bounds.minX + bounds.maxX) / 2, 0.025, (bounds.minZ + bounds.maxZ) / 2]}
-      rotation={[-Math.PI / 2, 0, 0]}
-    >
-      <planeGeometry args={[bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ]} />
-      <primitive object={material} attach="material" />
-    </mesh>
-  );
-}
 
 export function WorldBaseKit({
   era,
@@ -43,11 +15,13 @@ export function WorldBaseKit({
 }: WorldKitProps & { style: PropScatterStyle }) {
   return (
     <group name={`${style}-world-${visualDef.levelNumber}`}>
-      <VoxelTerrain
+      <ContinuousTerrain
         bounds={visualDef.bounds}
         level={level}
         visualConfig={visualConfig}
         quality={quality}
+        era={era}
+        terrainFeatures={visualDef.terrainFeatures}
       />
       <TimeProps
         bounds={visualDef.bounds}
@@ -58,13 +32,26 @@ export function WorldBaseKit({
         levelOne={level.worldId === 'world-1' && visualDef.levelNumber === 1}
       />
       {level.worldId === 'world-3' && (
-        <SunkenWater bounds={visualDef.bounds} color={visualConfig.waterColor} />
+        <RealisticWater
+          position={[
+            (visualDef.bounds.minX + visualDef.bounds.maxX) * 0.5,
+            0.08,
+            (visualDef.bounds.minZ + visualDef.bounds.maxZ) * 0.5,
+          ]}
+          width={visualDef.bounds.maxX - visualDef.bounds.minX + 16}
+          depth={visualDef.bounds.maxZ - visualDef.bounds.minZ + 16}
+          visualConfig={visualConfig}
+          quality={quality}
+          opacity={0.34}
+          name="sunken-era-ocean-surface"
+        />
       )}
       <TerrainFeatureRenderer
         visualDef={visualDef}
         level={level}
         era={era}
         visualConfig={visualConfig}
+        quality={quality}
       />
       <PropScatter
         bounds={visualDef.bounds}

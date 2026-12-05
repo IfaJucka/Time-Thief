@@ -6,12 +6,14 @@ import {
 } from '../../shared';
 import type {
   EndingId,
+  GameSettingsData,
   SaveProgressData,
   SaveValidationResult,
   WorldId,
 } from '../../shared';
 
 export const DEFAULT_LOCAL_SAVE_KEY = 'time-thief:save:v1';
+export const DEFAULT_LOCAL_SETTINGS_KEY = 'time-thief:settings:v1';
 
 export type SaveStorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -343,6 +345,69 @@ export function writeLocalSave(
   }
 }
 
+function isValidSettingsObject(raw: unknown): raw is GameSettingsData {
+  return (
+    isPlainObject(raw) &&
+    typeof raw.soundVolume === 'number' &&
+    Number.isFinite(raw.soundVolume) &&
+    raw.soundVolume >= 0 &&
+    raw.soundVolume <= 1 &&
+    typeof raw.musicVolume === 'number' &&
+    Number.isFinite(raw.musicVolume) &&
+    raw.musicVolume >= 0 &&
+    raw.musicVolume <= 1 &&
+    typeof raw.muted === 'boolean' &&
+    typeof raw.cameraSensitivity === 'number' &&
+    Number.isFinite(raw.cameraSensitivity) &&
+    typeof raw.showControlHints === 'boolean' &&
+    typeof raw.tutorialReplayEnabled === 'boolean' &&
+    typeof raw.highContrastUI === 'boolean' &&
+    (raw.graphicsQuality === 'LOW' ||
+      raw.graphicsQuality === 'MEDIUM' ||
+      raw.graphicsQuality === 'HIGH')
+  );
+}
+
+export function writeLocalSettings(
+  settings: GameSettingsData,
+  storageKey: string = DEFAULT_LOCAL_SETTINGS_KEY,
+  explicitStorage?: SaveStorageLike | null,
+): boolean {
+  if (!isValidSettingsObject(settings)) {
+    return false;
+  }
+  const storage = resolveStorage(explicitStorage);
+  if (!storage) {
+    return false;
+  }
+  try {
+    storage.setItem(storageKey, JSON.stringify(settings));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readLocalSettings(
+  storageKey: string = DEFAULT_LOCAL_SETTINGS_KEY,
+  explicitStorage?: SaveStorageLike | null,
+): GameSettingsData | null {
+  const storage = resolveStorage(explicitStorage);
+  if (!storage) {
+    return null;
+  }
+  try {
+    const rawText = storage.getItem(storageKey);
+    if (!rawText) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(rawText);
+    return isValidSettingsObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Exports current progress via `uiAdapter.exportSaveData()` and stores it safely in localStorage.
  */
@@ -350,6 +415,7 @@ export function exportAndSaveProgress(
   uiAdapter: UIGameAdapter,
   storageKey: string = DEFAULT_LOCAL_SAVE_KEY,
   explicitStorage?: SaveStorageLike | null,
+  settingsOverride?: GameSettingsData,
 ): SaveOperationResult {
   const exported = uiAdapter.exportSaveData();
   if (!exported) {
@@ -358,7 +424,18 @@ export function exportAndSaveProgress(
       message: 'No active campaign progress is available from the game engine to save.',
     };
   }
-  return writeLocalSave(exported, storageKey, explicitStorage);
+  const resolvedSettings =
+    settingsOverride ??
+    readLocalSettings(DEFAULT_LOCAL_SETTINGS_KEY, explicitStorage) ??
+    exported.settings;
+  return writeLocalSave(
+    {
+      ...exported,
+      settings: resolvedSettings,
+    },
+    storageKey,
+    explicitStorage,
+  );
 }
 
 /**

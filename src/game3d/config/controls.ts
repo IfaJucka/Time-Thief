@@ -6,6 +6,7 @@
 export const CONTROLS = {
   EXTRACT: { code: 'KeyE', label: 'E' },
   TRANSFER: { code: 'KeyF', label: 'F' },
+  INSPECT: { code: 'KeyR', label: 'R' },
   ACTIVATE: { code: 'Enter', label: 'Enter' },
   GUIDED_CROSSING_DEV: { code: 'KeyC', label: 'C' },
   TUTORIAL_STEP_DEV: { code: 'KeyT', label: 'T' },

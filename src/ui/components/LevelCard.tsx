@@ -2,6 +2,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import {
   DARK_CHRONO_COLORS,
   MVP_LEVEL_ID,
+  PLAYABLE_RELEASE_LEVEL_COUNT,
   TIMELINE_YEARS,
 } from '../../shared';
 import type {
@@ -58,8 +59,9 @@ export function LevelCard({
   onStartLevel,
   onLockedAttempt,
 }: LevelCardProps) {
-  const isLocked = progress.status === 'LOCKED';
-  const isCompleted = progress.status === 'COMPLETED';
+  const isBeyondReleaseScope = level.levelNumber > PLAYABLE_RELEASE_LEVEL_COUNT;
+  const isLocked = isBeyondReleaseScope || progress.status === 'LOCKED';
+  const isCompleted = !isBeyondReleaseScope && progress.status === 'COMPLETED';
   const isFeaturedTutorial =
     level.id === MVP_LEVEL_ID || level.difficulty === 'TUTORIAL';
 
@@ -189,7 +191,13 @@ export function LevelCard({
             onStartLevel?.(level);
           }}
         >
-          {isLocked ? 'Locked' : isCompleted ? 'Replay Level' : 'Start Level'}
+          {isBeyondReleaseScope
+            ? 'Locked · Future Chapter'
+            : isLocked
+              ? 'Locked'
+              : isCompleted
+                ? 'Replay Level'
+                : 'Start Level'}
         </Button>
       </div>
     </article>

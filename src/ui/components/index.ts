@@ -30,3 +30,8 @@ export type { WorldPortalProps } from './WorldPortal';
 
 export { LevelCard } from './LevelCard';
 export type { LevelCardProps } from './LevelCard';
+
+export { LoadingOverlay } from './LoadingOverlay';
+export type { LoadingOverlayProps } from './LoadingOverlay';
+
+export { PerfTelemetryOverlay } from './PerfTelemetryOverlay';

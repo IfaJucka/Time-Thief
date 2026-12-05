@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, Stars } from '@react-three/drei';
 import * as THREE from 'three';
@@ -7,12 +7,14 @@ import { useGameSelector } from '../bridge';
 import { getQualitySettings, type QualityTier } from '../config/quality';
 import { getEraVisualConfig, type EraVisualConfig } from '../config/worldConfigs';
 import { getLevelVisualDef } from '../levels';
+import { setActivePbrQualityTier } from '../materials/pbrMaterialLibrary';
 import { getSafeTimelineEra, getSafeWorldId } from '../systems/stateValidation';
 import { LowPolyEnvironment } from './LowPolyEnvironment';
 import { getWorldKit } from './kits';
 
 const NO_RAYCAST: THREE.Object3D['raycast'] = () => undefined;
 const ERA_TRANSITION_DURATION_SEC = 0.6;
+const SHADOW_FRUSTUM_HALF_EXTENT = 18;
 
 function areEnvironmentLevelsEqual(
   a: LevelState | null,
@@ -42,8 +44,12 @@ interface TransitionSnapshot {
   skyHorizonColor: THREE.Color;
   sunColor: THREE.Color;
   accentColor: THREE.Color;
+  cloudColor: THREE.Color;
+  cloudHighlightColor: THREE.Color;
+  cloudCoverage: number;
   sunIntensity: number;
   exposure: number;
+  envIntensity: number;
   ambientColor: THREE.Color;
   ambientIntensity: number;
   hemiSkyColor: THREE.Color;
@@ -60,6 +66,10 @@ interface SkyUniforms {
   uSunColor: { value: THREE.Color };
   uSunDirection: { value: THREE.Vector3 };
   uSunIntensity: { value: number };
+  uCloudColor: { value: THREE.Color };
+  uCloudHighlight: { value: THREE.Color };
+  uCloudCoverage: { value: number };
+  uTime: { value: number };
 }
 
 function configToSnapshot(config: EraVisualConfig): TransitionSnapshot {
@@ -72,8 +82,12 @@ function configToSnapshot(config: EraVisualConfig): TransitionSnapshot {
     skyHorizonColor: new THREE.Color(config.skyHorizonColor),
     sunColor: new THREE.Color(config.sunColor),
     accentColor: new THREE.Color(config.accentGlowColor),
+    cloudColor: new THREE.Color(config.cloudColor),
+    cloudHighlightColor: new THREE.Color(config.cloudHighlightColor),
+    cloudCoverage: config.cloudCoverage,
     sunIntensity: config.sunIntensity,
     exposure: config.exposure,
+    envIntensity: config.envIntensity,
     ambientColor: new THREE.Color(config.ambientColor),
     ambientIntensity: config.ambientIntensity,
     hemiSkyColor: new THREE.Color(config.hemisphereSkyColor),
@@ -99,64 +113,88 @@ const SKY_FRAGMENT_SHADER = `
   uniform vec3 uSunColor;
   uniform vec3 uSunDirection;
   uniform float uSunIntensity;
+  uniform vec3 uCloudColor;
+  uniform vec3 uCloudHighlight;
+  uniform float uCloudCoverage;
+  uniform float uTime;
   varying vec3 vDirection;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      v += a * noise2(p);
+      p = rot * p * 2.02 + vec2(17.1, 31.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   void main() {
-    float horizon = smoothstep(-0.2, 0.62, vDirection.y);
-    float sun = pow(max(dot(normalize(vDirection), normalize(uSunDirection)), 0.0), 28.0);
-    vec3 sky = mix(uHorizon, uZenith, horizon);
-    sky += uSunColor * sun * uSunIntensity;
+    vec3 dir = normalize(vDirection);
+    vec3 sunDir = normalize(uSunDirection);
+    float up = clamp(dir.y, 0.0, 1.0);
+
+    // Rayleigh-like zenith transition + subtle horizon atmospheric glow
+    float skyCurve = pow(smoothstep(-0.08, 0.72, dir.y), 0.72);
+    vec3 sky = mix(uHorizon, uZenith, skyCurve);
+
+    float sunDot = max(dot(dir, sunDir), 0.0);
+    float mieHalo = pow(sunDot, 7.0) * 0.32 * uSunIntensity;
+    float sunCorona = pow(sunDot, 48.0) * 0.45 * uSunIntensity;
+    float sunDisc = smoothstep(0.9975, 0.9994, sunDot) * 1.45 * uSunIntensity;
+    sky += uSunColor * (mieHalo + sunCorona + sunDisc);
+
+    // Soft high-altitude procedural clouds (zero blocky geometry)
+    if (uCloudCoverage > 0.01 && dir.y > 0.015) {
+      vec2 cloudUv = dir.xz / (dir.y + 0.22);
+      vec2 drift = vec2(uTime * 0.014, uTime * 0.006);
+      float base = fbm(cloudUv * 1.35 + drift);
+      float detail = fbm(cloudUv * 2.9 - drift * 1.4);
+      float density = base * 0.72 + detail * 0.28;
+      float threshold = mix(0.78, 0.42, clamp(uCloudCoverage, 0.0, 1.0));
+      float cloudAlpha = smoothstep(threshold, threshold + 0.24, density);
+      float horizonFade = smoothstep(0.015, 0.22, dir.y);
+      float silverLining = pow(sunDot, 4.0) * 0.65 + smoothstep(0.4, 0.9, detail) * 0.35;
+      vec3 cloudRgb = mix(uCloudColor, uCloudHighlight, clamp(silverLining, 0.0, 1.0));
+      sky = mix(sky, cloudRgb, cloudAlpha * horizonFade * 0.78);
+    }
+
+    // Smooth nadir blend below horizon
+    float below = smoothstep(0.0, -0.25, dir.y);
+    sky = mix(sky, uHorizon * 0.68, below);
+
     gl_FragColor = vec4(sky, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-function updateLightformerColor(
-  refs: Array<THREE.Mesh | null>,
-  index: number,
-  from: THREE.Color,
-  to: THREE.Color,
-  progress: number,
-): void {
-  const material = refs[index]?.material;
-  if (!(material instanceof THREE.MeshBasicMaterial)) return;
-  material.color.copy(from).lerp(to, progress);
-}
-
-function VoxelCloud({
-  position,
-  scale,
+const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({
+  quality,
+  playerPositionRef,
 }: {
-  position: [number, number, number];
-  scale: number;
+  quality: QualityTier;
+  playerPositionRef?: RefObject<THREE.Vector3>;
 }) {
-  const cloudRef = useRef<THREE.Group>(null);
-
-  useFrame(({ clock }) => {
-    if (cloudRef.current) {
-      cloudRef.current.position.x = position[0] + ((clock.elapsedTime * 0.12) % 18);
-    }
-  });
-
-  return (
-    <group ref={cloudRef} position={position} scale={scale}>
-      <mesh position={[-1.2, 0, 0]} raycast={NO_RAYCAST}>
-        <boxGeometry args={[2, 0.45, 0.8]} />
-        <meshLambertMaterial color="#F6FCFF" />
-      </mesh>
-      <mesh position={[0, 0.16, 0]} raycast={NO_RAYCAST}>
-        <boxGeometry args={[2.2, 0.65, 1]} />
-        <meshLambertMaterial color="#FFFFFF" />
-      </mesh>
-      <mesh position={[1.15, 0, 0]} raycast={NO_RAYCAST}>
-        <boxGeometry args={[1.7, 0.42, 0.85]} />
-        <meshLambertMaterial color="#EAF7FF" />
-      </mesh>
-    </group>
-  );
-}
-
-const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }: { quality: QualityTier }) {
   const level = useGameSelector(
     (s) => s?.level ?? null,
     areEnvironmentLevelsEqual,
@@ -166,6 +204,7 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
   const activeEra = getSafeTimelineEra(
     useGameSelector((s) => s?.timeline?.activeEra),
   );
+  const qualitySettings = getQualitySettings(quality);
 
   const targetConfig = useMemo(
     () => getEraVisualConfig(worldId, activeEra),
@@ -177,9 +216,13 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const dirRef = useRef<THREE.DirectionalLight>(null);
-  const lightformerRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const { gl } = useThree();
-  const shadowCenter = useMemo(() => new THREE.Vector3(), []);
+  const { gl, scene } = useThree();
+  const shadowFocusVec = useMemo(() => new THREE.Vector3(), []);
+
+  useEffect(() => {
+    setActivePbrQualityTier(quality, gl.capabilities.getMaxAnisotropy());
+  }, [gl, quality]);
+
   const skyMaterial = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -191,6 +234,12 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
             value: new THREE.Vector3(...targetConfig.directionalPosition).normalize(),
           },
           uSunIntensity: { value: targetConfig.sunIntensity },
+          uCloudColor: { value: new THREE.Color(targetConfig.cloudColor) },
+          uCloudHighlight: { value: new THREE.Color(targetConfig.cloudHighlightColor) },
+          uCloudCoverage: {
+            value: qualitySettings.enableClouds ? targetConfig.cloudCoverage : 0,
+          },
+          uTime: { value: 0 },
         },
         vertexShader: SKY_VERTEX_SHADER,
         fragmentShader: SKY_FRAGMENT_SHADER,
@@ -198,18 +247,21 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
         depthWrite: false,
         toneMapped: true,
       }),
-    // The first target config seeds the sky; transitions update its uniforms.
+    // Initial uniforms seed the sky; transitions & quality updates mutate uniforms directly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
   const skyUniforms: SkyUniforms = {
     uZenith: skyMaterial.uniforms.uZenith! as { value: THREE.Color },
     uHorizon: skyMaterial.uniforms.uHorizon! as { value: THREE.Color },
     uSunColor: skyMaterial.uniforms.uSunColor! as { value: THREE.Color },
-    uSunDirection: skyMaterial.uniforms.uSunDirection! as {
-      value: THREE.Vector3;
-    },
+    uSunDirection: skyMaterial.uniforms.uSunDirection! as { value: THREE.Vector3 },
     uSunIntensity: skyMaterial.uniforms.uSunIntensity! as { value: number },
+    uCloudColor: skyMaterial.uniforms.uCloudColor! as { value: THREE.Color },
+    uCloudHighlight: skyMaterial.uniforms.uCloudHighlight! as { value: THREE.Color },
+    uCloudCoverage: skyMaterial.uniforms.uCloudCoverage! as { value: number },
+    uTime: skyMaterial.uniforms.uTime! as { value: number },
   };
 
   const initialSnapshot = useMemo(
@@ -232,12 +284,24 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
   });
 
   useEffect(() => {
+    scene.environmentIntensity = targetConfig.envIntensity;
+    gl.toneMappingExposure = targetConfig.exposure;
+    // Only initialize on mount; transitions handle subsequent changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl, scene]);
+
+  useEffect(() => {
     return () => {
       skyMaterial.dispose();
     };
   }, [skyMaterial]);
 
   useEffect(() => {
+    const targetSnap = configToSnapshot(targetConfig);
+    if (!qualitySettings.enableClouds) {
+      targetSnap.cloudCoverage = 0;
+    }
+
     const currentFrom: TransitionSnapshot = {
       background: bgColorRef.current?.clone() ?? transitionRef.current.to.background.clone(),
       fogColor: fogRef.current?.color.clone() ?? transitionRef.current.to.fogColor.clone(),
@@ -247,8 +311,12 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
       skyHorizonColor: skyUniforms.uHorizon.value.clone(),
       sunColor: skyUniforms.uSunColor.value.clone(),
       accentColor: transitionRef.current.to.accentColor.clone(),
+      cloudColor: skyUniforms.uCloudColor.value.clone(),
+      cloudHighlightColor: skyUniforms.uCloudHighlight.value.clone(),
+      cloudCoverage: skyUniforms.uCloudCoverage.value,
       sunIntensity: skyUniforms.uSunIntensity.value,
       exposure: gl.toneMappingExposure,
+      envIntensity: scene.environmentIntensity,
       ambientColor:
         ambientRef.current?.color.clone() ?? transitionRef.current.to.ambientColor.clone(),
       ambientIntensity:
@@ -262,32 +330,41 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
       dirColor: dirRef.current?.color.clone() ?? transitionRef.current.to.dirColor.clone(),
       dirIntensity: dirRef.current?.intensity ?? transitionRef.current.to.dirIntensity,
       dirPosition:
-        dirRef.current?.position.clone().sub(shadowCenter) ??
+        dirRef.current?.position.clone().sub(shadowFocusVec) ??
         transitionRef.current.to.dirPosition.clone(),
     };
 
     transitionRef.current = {
       from: currentFrom,
-      to: configToSnapshot(targetConfig),
+      to: targetSnap,
       elapsed: 0,
       active: true,
     };
-  }, [gl, skyMaterial, targetConfig]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl, qualitySettings.enableClouds, scene, skyMaterial, targetConfig]);
 
-  useFrame(({ camera }, delta) => {
+  useFrame(({ camera, clock }, delta) => {
+    skyUniforms.uTime.value = clock.elapsedTime;
     const tr = transitionRef.current;
+
     if (dirRef.current) {
-      camera.getWorldPosition(shadowCenter);
-      const snappedX = Math.round(shadowCenter.x * 2) * 0.5;
-      const snappedZ = Math.round(shadowCenter.z * 2) * 0.5;
+      if (playerPositionRef?.current) {
+        shadowFocusVec.copy(playerPositionRef.current);
+      } else {
+        camera.getWorldPosition(shadowFocusVec);
+      }
+
+      // Snap shadow target to the shadow-map texel grid to prevent edge shimmer
+      const texelSize = (SHADOW_FRUSTUM_HALF_EXTENT * 2) / qualitySettings.shadowMapSize;
+      const snappedX = Math.round(shadowFocusVec.x / texelSize) * texelSize;
+      const snappedZ = Math.round(shadowFocusVec.z / texelSize) * texelSize;
+      shadowFocusVec.set(snappedX, 0, snappedZ);
+
       const positionT = tr.active
-        ? THREE.MathUtils.smoothstep(
-            tr.elapsed,
-            0,
-            ERA_TRANSITION_DURATION_SEC,
-          )
+        ? THREE.MathUtils.smoothstep(tr.elapsed, 0, ERA_TRANSITION_DURATION_SEC)
         : 1;
       const fromPosition = tr.active ? tr.from.dirPosition : tr.to.dirPosition;
+
       dirRef.current.target.position.set(snappedX, 0, snappedZ);
       dirRef.current.position.set(
         snappedX + THREE.MathUtils.lerp(fromPosition.x, tr.to.dirPosition.x, positionT),
@@ -296,6 +373,7 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
       );
       dirRef.current.target.updateMatrixWorld();
     }
+
     if (!tr.active) {
       return;
     }
@@ -309,38 +387,9 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
     }
     if (fogRef.current) {
       fogRef.current.color.copy(tr.from.fogColor).lerp(tr.to.fogColor, t);
-      fogRef.current.near = THREE.MathUtils.lerp(
-        tr.from.fogNear,
-        tr.to.fogNear,
-        t,
-      );
-      fogRef.current.far = THREE.MathUtils.lerp(
-        tr.from.fogFar,
-        tr.to.fogFar,
-        t,
-      );
+      fogRef.current.near = THREE.MathUtils.lerp(tr.from.fogNear, tr.to.fogNear, t);
+      fogRef.current.far = THREE.MathUtils.lerp(tr.from.fogFar, tr.to.fogFar, t);
     }
-    updateLightformerColor(
-      lightformerRefs.current,
-      0,
-      tr.from.sunColor,
-      tr.to.sunColor,
-      t,
-    );
-    updateLightformerColor(
-      lightformerRefs.current,
-      1,
-      tr.from.accentColor,
-      tr.to.accentColor,
-      t,
-    );
-    updateLightformerColor(
-      lightformerRefs.current,
-      2,
-      tr.from.skyHorizonColor,
-      tr.to.skyHorizonColor,
-      t,
-    );
     skyUniforms.uZenith.value
       .copy(tr.from.skyZenithColor)
       .lerp(tr.to.skyZenithColor, t);
@@ -359,11 +408,25 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
       tr.to.sunIntensity,
       t,
     );
-    gl.toneMappingExposure = THREE.MathUtils.lerp(
-      tr.from.exposure,
-      tr.to.exposure,
+    skyUniforms.uCloudColor.value
+      .copy(tr.from.cloudColor)
+      .lerp(tr.to.cloudColor, t);
+    skyUniforms.uCloudHighlight.value
+      .copy(tr.from.cloudHighlightColor)
+      .lerp(tr.to.cloudHighlightColor, t);
+    skyUniforms.uCloudCoverage.value = THREE.MathUtils.lerp(
+      tr.from.cloudCoverage,
+      tr.to.cloudCoverage,
       t,
     );
+
+    gl.toneMappingExposure = THREE.MathUtils.lerp(tr.from.exposure, tr.to.exposure, t);
+    scene.environmentIntensity = THREE.MathUtils.lerp(
+      tr.from.envIntensity,
+      tr.to.envIntensity,
+      t,
+    );
+
     if (ambientRef.current) {
       ambientRef.current.color
         .copy(tr.from.ambientColor)
@@ -429,45 +492,69 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
         ]}
       />
       <mesh material={skyMaterial} renderOrder={-100} raycast={NO_RAYCAST}>
-        <sphereGeometry args={[90, 24, 12]} />
+        <sphereGeometry args={[110, 32, 16]} />
       </mesh>
-      <Environment resolution={32} frames={1} background={false}>
+      <Environment
+        key={`${worldId}-${qualitySettings.envResolution}`}
+        resolution={qualitySettings.envResolution}
+        frames={1}
+        background={false}
+        environmentIntensity={targetConfig.envIntensity}
+      >
         <Lightformer
-          ref={(mesh) => { lightformerRefs.current[0] = mesh; }}
-          form="rect"
+          form="circle"
+          color={targetConfig.skyZenithColor}
+          intensity={1.6}
+          position={[0, 12, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[24, 24, 1]}
+        />
+        <Lightformer
+          form="circle"
           color={targetConfig.sunColor}
-          intensity={3.2}
-          position={[0, 7, -8]}
-          rotation={[0, 0, 0]}
-          scale={[9, 4, 1]}
+          intensity={3.6}
+          position={[
+            targetConfig.directionalPosition[0],
+            targetConfig.directionalPosition[1],
+            targetConfig.directionalPosition[2],
+          ]}
+          scale={[6, 6, 1]}
         />
         <Lightformer
-          ref={(mesh) => { lightformerRefs.current[1] = mesh; }}
-          form="rect"
-          color={targetConfig.accentGlowColor}
-          intensity={2.2}
-          position={[-8, 2, 0]}
-          rotation={[0, Math.PI / 2, 0]}
-          scale={[5, 3, 1]}
-        />
-        <Lightformer
-          ref={(mesh) => { lightformerRefs.current[2] = mesh; }}
           form="ring"
           color={targetConfig.skyHorizonColor}
-          intensity={1.5}
-          position={[6, 3, 4]}
-          scale={[4, 4, 1]}
+          intensity={1.25}
+          position={[0, 2, -12]}
+          scale={[18, 8, 1]}
+        />
+        <Lightformer
+          form="rect"
+          color={targetConfig.accentGlowColor}
+          intensity={1.35}
+          position={[-10, 3, 4]}
+          rotation={[0, Math.PI / 2, 0]}
+          scale={[10, 4, 1]}
+        />
+        <Lightformer
+          form="rect"
+          color={targetConfig.hemisphereGroundColor}
+          intensity={0.95}
+          position={[0, -8, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={[28, 28, 1]}
         />
       </Environment>
-      {activeEra === 'FUTURE' && getQualitySettings(quality).enableExtras && (
-        <Stars radius={70} depth={35} count={72} factor={1.2} saturation={0.2} fade speed={0.08} />
-      )}
-      {getQualitySettings(quality).enableExtras && (
-        <>
-          <VoxelCloud position={[-16, 12, -12]} scale={1.1} />
-          <VoxelCloud position={[2, 14, -18]} scale={0.8} />
-          <VoxelCloud position={[12, 11, -7]} scale={0.7} />
-        </>
+
+      {targetConfig.starOpacity > 0.1 && qualitySettings.enableExtras && (
+        <Stars
+          radius={78}
+          depth={35}
+          count={quality === 'high' ? 180 : 96}
+          factor={1.6}
+          saturation={0.25}
+          fade
+          speed={0.08}
+        />
       )}
 
       <ambientLight
@@ -493,16 +580,16 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
         color={initialSnapshot.dirColor}
         intensity={initialSnapshot.dirIntensity}
         castShadow
-        shadow-mapSize-height={getQualitySettings(quality).shadowMapSize}
-        shadow-mapSize-width={getQualitySettings(quality).shadowMapSize}
+        shadow-mapSize-height={qualitySettings.shadowMapSize}
+        shadow-mapSize-width={qualitySettings.shadowMapSize}
         shadow-camera-near={1}
-        shadow-camera-far={48}
-        shadow-camera-left={-14}
-        shadow-camera-right={14}
-        shadow-camera-top={14}
-        shadow-camera-bottom={-14}
-        shadow-bias={-0.00015}
-        shadow-normalBias={0.025}
+        shadow-camera-far={64}
+        shadow-camera-left={-SHADOW_FRUSTUM_HALF_EXTENT}
+        shadow-camera-right={SHADOW_FRUSTUM_HALF_EXTENT}
+        shadow-camera-top={SHADOW_FRUSTUM_HALF_EXTENT}
+        shadow-camera-bottom={-SHADOW_FRUSTUM_HALF_EXTENT}
+        shadow-bias={-0.00025}
+        shadow-normalBias={0.03}
       />
 
       <WorldKit
@@ -518,13 +605,25 @@ const ActiveEnvironmentScene = memo(function ActiveEnvironmentScene({ quality }:
 });
 
 /**
- * Manages active world kit selection and smooth ~0.6s era visual transitions.
+ * Manages active world kit selection, physically calibrated lighting,
+ * atmospheric sky/IBL, and smooth ~0.6s era visual transitions.
  * Falls back to LowPolyEnvironment when no GameSessionState is available.
  */
-export function EnvironmentManager({ quality }: { quality: QualityTier }) {
+export function EnvironmentManager({
+  quality,
+  playerPositionRef,
+}: {
+  quality: QualityTier;
+  playerPositionRef?: RefObject<THREE.Vector3>;
+}) {
   const hasState = useGameSelector((s) => s !== null);
   if (!hasState) {
     return <LowPolyEnvironment />;
   }
-  return <ActiveEnvironmentScene quality={quality} />;
+  return (
+    <ActiveEnvironmentScene
+      quality={quality}
+      playerPositionRef={playerPositionRef}
+    />
+  );
 }

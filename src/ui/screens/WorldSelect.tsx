@@ -96,11 +96,11 @@ export function WorldSelect({
       <div className="dc-campaign-screen__container">
         <Panel tone="elevated" padding="md" accent="gold">
           <SectionHeading
-            eyebrow="Chrono Atlas · 5 Worlds · 25 Levels"
+            eyebrow="Chrono Atlas · Episode I (6 Playable Missions)"
             title="Select World"
             subtitle={
               liveProgress
-                ? 'Choose an unlocked temporal portal to inspect its levels and Chrono Fragment.'
+                ? 'Choose an unlocked temporal portal. Episode I spans World 1 (Levels 1–5) and World 2 Level 6; Worlds 3–5 unlock in future releases.'
                 : 'Initial campaign progression active: World 1 is open while Worlds 2–5 await temporal restoration.'
             }
             action={

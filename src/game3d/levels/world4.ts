@@ -1,128 +1,126 @@
 import type { LevelVisualDef } from './types';
-import { arrangeObjects } from './types';
+import { placeObject } from './types';
 
 const bounds = { minX: -22, maxX: 22, minZ: -18, maxZ: 18 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level16: LevelVisualDef = {
   id: 'broken-future',
   levelNumber: 16,
   worldId: 'world-4',
   title: 'The Broken Future',
-  status: 'PROPOSED',
-  spawn: { x: -19, y: 0, z: 7 },
+  status: 'CANONICAL',
+  spawn: { x: -13, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['relay-battery-1920', 'MECHANISM'],
-    ['skybridge-connector', 'PLATFORM'],
-    ['platform-switch-a', 'MECHANISM'],
-    ['platform-switch-b', 'MECHANISM'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('relay-battery-1920', 'MECHANISM', -10, -3),
+    placeObject('skybridge-connector', 'PLATFORM', 0, 0, { kind: 'box', width: 3.0, depth: 2.6 }),
+    placeObject('platform-switch-a', 'MECHANISM', -4, 3),
+    placeObject('platform-switch-b', 'MECHANISM', 6, -2),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 11, 0, { kind: 'circle', radius: 0.9 }),
+  ],
   terrainFeatures: [
     {
       id: 'skyway-gap',
       kind: 'gap',
-      bounds: { minX: -2, maxX: 2, minZ: -8, maxZ: 8 },
+      bounds: { minX: -1.5, maxX: 1.5, minZ: -18, maxZ: 18 },
       stateObjectId: 'skybridge-connector',
+      walkableBounds: { minX: -1.5, maxX: 1.5, minZ: -2.2, maxZ: 2.2 },
     },
   ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level17: LevelVisualDef = {
   id: 'gravity-lost',
   levelNumber: 17,
   worldId: 'world-4',
   title: 'Gravity Lost',
-  status: 'PROPOSED',
-  spawn: { x: -19, y: 0, z: 7 },
+  status: 'CANONICAL',
+  spawn: { x: -13, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['stabilizer-east', 'MECHANISM'],
-    ['stabilizer-center', 'MECHANISM'],
-    ['stabilizer-west', 'MECHANISM'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('stabilizer-east', 'MECHANISM', -9, -3),
+    placeObject('stabilizer-center', 'PLATFORM', 0, 0, { kind: 'box', width: 3.0, depth: 2.6 }),
+    placeObject('stabilizer-west', 'MECHANISM', 6, 3),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 11, 0, { kind: 'circle', radius: 0.9 }),
+  ],
   terrainFeatures: [
     {
       id: 'gravity-bay-gap',
       kind: 'gap',
-      bounds: { minX: -2, maxX: 2, minZ: -8, maxZ: 8 },
+      bounds: { minX: -1.5, maxX: 1.5, minZ: -18, maxZ: 18 },
       stateObjectId: 'stabilizer-center',
+      walkableBounds: { minX: -1.5, maxX: 1.5, minZ: -2.2, maxZ: 2.2 },
     },
   ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level18: LevelVisualDef = {
   id: 'machine-awakens',
   levelNumber: 18,
   worldId: 'world-4',
   title: 'The Machine Awakens',
-  status: 'PROPOSED',
-  spawn: { x: -19, y: 0, z: 7 },
+  status: 'CANONICAL',
+  spawn: { x: -13, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['past-shield-pylon', 'MECHANISM'],
-    ['present-shield-pylon', 'MECHANISM'],
-    ['future-shield-pylon', 'MECHANISM'],
-    ['coolant-manifold', 'MECHANISM'],
-    ['harmonic-dampener', 'MECHANISM'],
-    ['chrono-energy-well', 'ENERGY_WELL'],
-    ['machine-control-panel', 'MECHANISM'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('coolant-manifold', 'MECHANISM', -10, -3),
+    placeObject('past-shield-pylon', 'MECHANISM', -5, -4),
+    placeObject('harmonic-dampener', 'MECHANISM', -4, 3),
+    placeObject('present-shield-pylon', 'MECHANISM', 2, -4),
+    placeObject('future-shield-pylon', 'MECHANISM', 3, 4),
+    placeObject('chrono-energy-well', 'ENERGY_WELL', -1, 4),
+    placeObject('machine-control-panel', 'MECHANISM', 8, 0),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 12, 0, { kind: 'circle', radius: 0.9 }),
+  ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level19: LevelVisualDef = {
   id: 'paradox-chamber',
   levelNumber: 19,
   worldId: 'world-4',
   title: 'The Paradox Chamber',
-  status: 'PROPOSED',
-  spawn: { x: -19, y: 0, z: 7 },
+  status: 'CANONICAL',
+  spawn: { x: -13, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['chamber-capacitor', 'MECHANISM'],
-    ['past-power-cell', 'MECHANISM'],
-    ['present-gear-rack', 'MECHANISM'],
-    ['future-bridge-emitter', 'PLATFORM'],
-    ['chrono-energy-well', 'ENERGY_WELL'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('chamber-capacitor', 'MECHANISM', -10, -3),
+    placeObject('past-power-cell', 'MECHANISM', -6, 3),
+    placeObject('present-gear-rack', 'MECHANISM', -4, -2),
+    placeObject('future-bridge-emitter', 'PLATFORM', 0, 0, { kind: 'box', width: 3.0, depth: 2.6 }),
+    placeObject('chrono-energy-well', 'ENERGY_WELL', -3, -5),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 10, 0, { kind: 'circle', radius: 0.9 }),
+  ],
   terrainFeatures: [
     {
       id: 'paradox-door-gap',
       kind: 'gap',
-      bounds: { minX: -2, maxX: 2, minZ: -8, maxZ: 8 },
+      bounds: { minX: -1.5, maxX: 1.5, minZ: -18, maxZ: 18 },
       stateObjectId: 'future-bridge-emitter',
+      walkableBounds: { minX: -1.5, maxX: 1.5, minZ: -2.2, maxZ: 2.2 },
     },
   ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level20: LevelVisualDef = {
   id: 'end-of-tomorrow',
   levelNumber: 20,
   worldId: 'world-4',
   title: 'The End of Tomorrow',
-  status: 'PROPOSED',
-  spawn: { x: -19, y: 0, z: 7 },
+  status: 'CANONICAL',
+  spawn: { x: -13, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['origin-turbine', 'MECHANISM'],
-    ['containment-anchor', 'MECHANISM'],
-    ['flux-coupler', 'MECHANISM'],
-    ['stabilizer-array', 'MECHANISM'],
-    ['collapse-override-console', 'MECHANISM'],
-    ['chrono-energy-well', 'ENERGY_WELL'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('origin-turbine', 'MECHANISM', -10, -4),
+    placeObject('containment-anchor', 'MECHANISM', -5, -2),
+    placeObject('flux-coupler', 'MECHANISM', -9, 4),
+    placeObject('stabilizer-array', 'MECHANISM', 2, -2),
+    placeObject('collapse-override-console', 'MECHANISM', 7, 2),
+    placeObject('chrono-energy-well', 'ENERGY_WELL', -2, 4),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 11, 0, { kind: 'circle', radius: 0.9 }),
+  ],
 };

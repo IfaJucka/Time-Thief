@@ -57,9 +57,41 @@ function getEraAmbientHex(era: TimelineEra): string {
   return DARK_CHRONO_COLORS.TIMELINE_ACCENTS[era];
 }
 
+const AMBIENT_VERTEX_SHADER = `
+  uniform float uTime;
+  uniform float uSize;
+  attribute float aPhase;
+  varying float vAlpha;
+
+  void main() {
+    vec3 pos = position;
+    pos.y = mod(pos.y + uTime * 0.16 + aPhase, 5.2) + 0.35;
+    pos.x += sin(uTime * 0.45 + aPhase * 6.28) * 0.45;
+    pos.z += cos(uTime * 0.38 + aPhase * 4.71) * 0.45;
+    vAlpha = 0.35 + 0.35 * sin(uTime * 1.4 + aPhase * 6.28);
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = uSize * (240.0 / max(1.0, -mvPos.z));
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const AMBIENT_FRAGMENT_SHADER = `
+  uniform vec3 uColor;
+  varying float vAlpha;
+
+  void main() {
+    vec2 centered = gl_PointCoord - vec2(0.5);
+    float dist = length(centered);
+    if (dist > 0.5) discard;
+    float soft = pow(1.0 - dist * 2.0, 1.8);
+    gl_FragColor = vec4(uColor, soft * vAlpha * 0.72);
+  }
+`;
+
 /**
  * Pooled, event-driven VFX system driven by World3DEventSink.
- * Uses pre-allocated typed arrays and fixed pools for zero per-frame allocations.
+ * Uses GPU-animated ambient particle shaders and fixed pools for zero per-frame CPU allocations.
  */
 export function EffectsManager({ playerPositionRef, quality }: EffectsManagerProps) {
   const qualitySettings = getQualitySettings(quality);
@@ -148,7 +180,7 @@ export function EffectsManager({ playerPositionRef, quality }: EffectsManagerPro
     actionGeom.setAttribute('color', actionColAttr);
 
     const actionMat = new THREE.PointsMaterial({
-      size: 0.24,
+      size: 0.22,
       vertexColors: true,
       transparent: true,
       opacity: 0.92,
@@ -157,22 +189,28 @@ export function EffectsManager({ playerPositionRef, quality }: EffectsManagerPro
     });
 
     const ambientPositions = new Float32Array(ambientParticleCount * 3);
+    const ambientPhases = new Float32Array(ambientParticleCount);
     for (let i = 0; i < ambientParticleCount; i += 1) {
       ambientPositions[i * 3] = (Math.random() - 0.5) * 34;
-      ambientPositions[i * 3 + 1] = 0.5 + Math.random() * 4.5;
+      ambientPositions[i * 3 + 1] = Math.random() * 5.0;
       ambientPositions[i * 3 + 2] = (Math.random() - 0.5) * 24;
+      ambientPhases[i] = Math.random() * 5.0;
     }
 
     const ambientGeom = new THREE.BufferGeometry();
-    const ambientPosAttr = new THREE.BufferAttribute(ambientPositions, 3);
-    ambientPosAttr.setUsage(THREE.DynamicDrawUsage);
-    ambientGeom.setAttribute('position', ambientPosAttr);
+    ambientGeom.setAttribute('position', new THREE.BufferAttribute(ambientPositions, 3));
+    ambientGeom.setAttribute('aPhase', new THREE.BufferAttribute(ambientPhases, 1));
+    ambientGeom.computeBoundingSphere();
 
-    const ambientMat = new THREE.PointsMaterial({
-      size: 0.14,
-      color: DARK_CHRONO_COLORS.TIMELINE_ACCENTS.PAST,
+    const ambientMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uSize: { value: 0.16 },
+        uColor: { value: new THREE.Color(DARK_CHRONO_COLORS.TIMELINE_ACCENTS.PAST) },
+      },
+      vertexShader: AMBIENT_VERTEX_SHADER,
+      fragmentShader: AMBIENT_FRAGMENT_SHADER,
       transparent: true,
-      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -191,7 +229,7 @@ export function EffectsManager({ playerPositionRef, quality }: EffectsManagerPro
         }),
     );
 
-    const beamGeom = new THREE.CylinderGeometry(0.45, 0.9, 12, 12, 1, true);
+    const beamGeom = new THREE.CylinderGeometry(0.45, 0.9, 12, 16, 1, true);
     const beamMat = new THREE.MeshBasicMaterial({
       color: DARK_CHRONO_COLORS.CHRONO_CYAN,
       transparent: true,
@@ -208,8 +246,6 @@ export function EffectsManager({ playerPositionRef, quality }: EffectsManagerPro
       actionColAttr,
       actionGeom,
       actionMat,
-      ambientPositions,
-      ambientPosAttr,
       ambientGeom,
       ambientMat,
       ringGeom,
@@ -489,18 +525,13 @@ export function EffectsManager({ playerPositionRef, quality }: EffectsManagerPro
       resources.actionColAttr.needsUpdate = true;
     }
 
-    // Update ambient era particles
+    // GPU-driven ambient particle drift & era tint (zero CPU buffer uploads)
     ambientTargetColor.set(getEraAmbientHex(activeEra));
-    resources.ambientMat.color.lerp(ambientTargetColor, 1 - Math.exp(-4 * dt));
-    const elapsed = clock.elapsedTime;
-    for (let i = 0; i < ambientParticleCount; i += 1) {
-      const baseIdx = i * 3;
-      const y = (resources.ambientPositions[baseIdx + 1] ?? 1) + dt * 0.18;
-      resources.ambientPositions[baseIdx + 1] = y > 5.5 ? 0.4 : y;
-      resources.ambientPositions[baseIdx] =
-        (resources.ambientPositions[baseIdx] ?? 0) + Math.sin(elapsed + i) * 0.002;
-    }
-    resources.ambientPosAttr.needsUpdate = true;
+    (resources.ambientMat.uniforms.uColor!.value as THREE.Color).lerp(
+      ambientTargetColor,
+      1 - Math.exp(-4 * dt),
+    );
+    resources.ambientMat.uniforms.uTime!.value = clock.elapsedTime;
 
     // Update pooled rings
     for (let i = 0; i < MAX_RINGS; i += 1) {
@@ -563,7 +594,7 @@ export function EffectsManager({ playerPositionRef, quality }: EffectsManagerPro
         ref={ambientPointsRef}
         geometry={resources.ambientGeom}
         material={resources.ambientMat}
-        frustumCulled={false}
+        frustumCulled={true}
       />
       {ringPool.map((_, i) => (
         <mesh

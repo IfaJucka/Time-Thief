@@ -1,111 +1,107 @@
 import type { LevelVisualDef } from './types';
-import { arrangeObjects } from './types';
+import { placeObject } from './types';
 
 const bounds = { minX: -20, maxX: 20, minZ: -16, maxZ: 16 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level11: LevelVisualDef = {
   id: 'beneath-the-waves',
   levelNumber: 11,
   worldId: 'world-3',
   title: 'Beneath the Waves',
-  status: 'PROPOSED',
-  spawn: { x: -17, y: 0, z: 6 },
+  status: 'CANONICAL',
+  spawn: { x: -12, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['ancient-coral-cluster', 'TREE'],
-    ['water-gate-valve', 'MECHANISM'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('ancient-coral-cluster', 'TREE', -8, -3, { kind: 'circle', radius: 0.95 }),
+    placeObject('water-gate-valve', 'BRIDGE', 0, 0, { kind: 'box', width: 3.0, depth: 2.6 }),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 9, 0, { kind: 'circle', radius: 0.9 }),
+  ],
   terrainFeatures: [
     {
       id: 'water-gate',
       kind: 'water-band',
-      bounds: { minX: -1.5, maxX: 1.5, minZ: -8, maxZ: 8 },
+      bounds: { minX: -1.5, maxX: 1.5, minZ: -16, maxZ: 16 },
       stateObjectId: 'water-gate-valve',
+      walkableBounds: { minX: -1.5, maxX: 1.5, minZ: -2.2, maxZ: 2.2 },
     },
   ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level12: LevelVisualDef = {
   id: 'drowned-library',
   levelNumber: 12,
   worldId: 'world-3',
   title: 'The Drowned Library',
-  status: 'PROPOSED',
-  spawn: { x: -17, y: 0, z: 6 },
+  status: 'CANONICAL',
+  spawn: { x: -12, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['kelp-support-pillar', 'TREE'],
-    ['archive-seal-west', 'MECHANISM'],
-    ['brass-astrolabe', 'MECHANISM'],
-    ['archive-seal-east', 'MECHANISM'],
-    ['central-archive-dial', 'MECHANISM'],
-    ['chrono-energy-well', 'ENERGY_WELL'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('kelp-support-pillar', 'TREE', -9, -4, { kind: 'circle', radius: 0.95 }),
+    placeObject('archive-seal-west', 'MECHANISM', -5, -2),
+    placeObject('brass-astrolabe', 'MECHANISM', -8, 4),
+    placeObject('archive-seal-east', 'MECHANISM', 2, -2),
+    placeObject('central-archive-dial', 'MECHANISM', 7, 2),
+    placeObject('chrono-energy-well', 'ENERGY_WELL', -3, 4),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 10, 0, { kind: 'circle', radius: 0.9 }),
+  ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level13: LevelVisualDef = {
   id: 'coral-labyrinth',
   levelNumber: 13,
   worldId: 'world-3',
   title: 'The Coral Labyrinth',
-  status: 'PROPOSED',
-  spawn: { x: -17, y: 0, z: 6 },
+  status: 'CANONICAL',
+  spawn: { x: -12, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['mature-staghorn-coral', 'TREE'],
-    ['chasm-coral-bud', 'SEED'],
-    ['gate-brain-coral', 'TREE'],
-    ['arch-coral-polyp', 'SEED'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('mature-staghorn-coral', 'TREE', -8, -3, { kind: 'circle', radius: 0.95 }),
+    placeObject('chasm-coral-bud', 'SEED', -3, -1),
+    placeObject('gate-brain-coral', 'TREE', 1, 4, { kind: 'circle', radius: 0.95 }),
+    placeObject('arch-coral-polyp', 'SEED', 6, -2),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 10, 0, { kind: 'circle', radius: 0.9 }),
+  ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level14: LevelVisualDef = {
   id: 'frozen-civilization',
   levelNumber: 14,
   worldId: 'world-3',
   title: 'The Frozen Civilization',
-  status: 'PROPOSED',
-  spawn: { x: -17, y: 0, z: 6 },
+  status: 'CANONICAL',
+  spawn: { x: -12, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['thermal-vent-crystal', 'MECHANISM'],
-    ['city-energy-obelisk', 'MECHANISM'],
-    ['tidal-turbine', 'MECHANISM'],
-    ['env-control-obelisk', 'MECHANISM'],
-    ['central-timelock-obelisk', 'MECHANISM'],
-    ['chrono-energy-well', 'ENERGY_WELL'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('thermal-vent-crystal', 'MECHANISM', -9, -4),
+    placeObject('city-energy-obelisk', 'MECHANISM', -5, -2),
+    placeObject('tidal-turbine', 'MECHANISM', -8, 4),
+    placeObject('env-control-obelisk', 'MECHANISM', 2, -2),
+    placeObject('central-timelock-obelisk', 'MECHANISM', 7, 2),
+    placeObject('chrono-energy-well', 'ENERGY_WELL', -2, 4),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 10, 0, { kind: 'circle', radius: 0.9 }),
+  ],
 };
 
-// PROPOSED: The blueprint names these objects but does not specify their coordinates.
 export const level15: LevelVisualDef = {
   id: 'last-breath',
   levelNumber: 15,
   worldId: 'world-3',
   title: 'The Last Breath',
-  status: 'PROPOSED',
-  spawn: { x: -17, y: 0, z: 6 },
+  status: 'CANONICAL',
+  spawn: { x: -12, y: 0, z: 4 },
   bounds,
   playerRadius: 0.45,
-  objects: arrangeObjects([
-    ['deep-sea-kelp', 'TREE'],
-    ['water-stabilizer-seed', 'SEED'],
-    ['ancient-pearl-capacitor', 'MECHANISM'],
-    ['sunken-power-core', 'MECHANISM'],
-    ['time-stabilizer-altar', 'MECHANISM'],
-    ['chrono-energy-well', 'ENERGY_WELL'],
-    ['chrono-anchor', 'CHRONO_ANCHOR'],
-  ]),
+  objects: [
+    placeObject('deep-sea-kelp', 'TREE', -9, -4, { kind: 'circle', radius: 0.95 }),
+    placeObject('water-stabilizer-seed', 'SEED', -5, -2),
+    placeObject('ancient-pearl-capacitor', 'MECHANISM', -8, 4),
+    placeObject('sunken-power-core', 'MECHANISM', 2, -2),
+    placeObject('time-stabilizer-altar', 'MECHANISM', 7, 2),
+    placeObject('chrono-energy-well', 'ENERGY_WELL', -2, 4),
+    placeObject('chrono-anchor', 'CHRONO_ANCHOR', 10, 0, { kind: 'circle', radius: 0.9 }),
+  ],
 };

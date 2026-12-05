@@ -3,12 +3,16 @@ import { useEffect, useRef, type RefObject } from 'react';
 export interface PlayerInputState {
   forward: number;
   right: number;
+  sprint: boolean;
+  jump: boolean;
 }
 
 const FORWARD_CODES = new Set(['KeyW', 'ArrowUp']);
 const BACKWARD_CODES = new Set(['KeyS', 'ArrowDown']);
 const LEFT_CODES = new Set(['KeyA', 'ArrowLeft']);
 const RIGHT_CODES = new Set(['KeyD', 'ArrowRight']);
+const SPRINT_CODES = new Set(['ShiftLeft', 'ShiftRight']);
+const JUMP_CODES = new Set(['Space']);
 
 function isEditableElementFocused(): boolean {
   if (typeof document === 'undefined') {
@@ -31,24 +35,35 @@ function recomputeAxes(
 ): void {
   let forward = 0;
   let right = 0;
+  let sprint = false;
+  let jump = false;
 
   for (const code of pressed) {
     if (FORWARD_CODES.has(code)) forward += 1;
     if (BACKWARD_CODES.has(code)) forward -= 1;
     if (RIGHT_CODES.has(code)) right += 1;
     if (LEFT_CODES.has(code)) right -= 1;
+    if (SPRINT_CODES.has(code)) sprint = true;
+    if (JUMP_CODES.has(code)) jump = true;
   }
 
   out.forward = Math.max(-1, Math.min(1, forward));
   out.right = Math.max(-1, Math.min(1, right));
+  out.sprint = sprint;
+  out.jump = jump;
 }
 
 /**
- * Tracks WASD + Arrow keys in a ref without React re-renders.
+ * Tracks WASD + Arrow keys, Shift sprint, and Space jump in a ref without React re-renders.
  * Ignores input when focus is inside form controls and clears keys on blur/visibilitychange.
  */
 export function usePlayerInput(): RefObject<PlayerInputState> {
-  const axesRef = useRef<PlayerInputState>({ forward: 0, right: 0 });
+  const axesRef = useRef<PlayerInputState>({
+    forward: 0,
+    right: 0,
+    sprint: false,
+    jump: false,
+  });
   const pressedKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -61,6 +76,8 @@ export function usePlayerInput(): RefObject<PlayerInputState> {
       pressed.clear();
       axesRef.current.forward = 0;
       axesRef.current.right = 0;
+      axesRef.current.sprint = false;
+      axesRef.current.jump = false;
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -73,7 +90,9 @@ export function usePlayerInput(): RefObject<PlayerInputState> {
         !FORWARD_CODES.has(code) &&
         !BACKWARD_CODES.has(code) &&
         !LEFT_CODES.has(code) &&
-        !RIGHT_CODES.has(code)
+        !RIGHT_CODES.has(code) &&
+        !SPRINT_CODES.has(code) &&
+        !JUMP_CODES.has(code)
       ) {
         return;
       }

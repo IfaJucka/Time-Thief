@@ -41,6 +41,21 @@ export interface LevelVisualDef {
 
 type ObjectDescriptor = readonly [id: string, type: WorldObjectType];
 
+export function placeObject(
+  id: string,
+  type: WorldObjectType,
+  x: number,
+  z: number,
+  customCollider?: LevelVisualCollider,
+): LevelVisualObject {
+  const collider: LevelVisualCollider =
+    customCollider ??
+    (type === 'TREE' || type === 'SEED' || type === 'ENERGY_WELL'
+      ? { kind: 'circle', radius: type === 'TREE' ? 0.8 : 0.55 }
+      : { kind: 'box', width: 1.6, depth: 1.6 });
+  return { id, type, position: { x, y: 0, z }, collider };
+}
+
 export function arrangeObjects(
   descriptors: readonly ObjectDescriptor[],
   startX = -11,

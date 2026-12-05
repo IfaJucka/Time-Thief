@@ -4,6 +4,7 @@ import {
   DEFAULT_INTERACTION_RADIUS,
 } from '../../shared';
 import type {
+  EndingId,
   EnergyWellDefinition,
   GameSessionState,
   TutorialUIHighlightTarget,
@@ -12,6 +13,12 @@ import type {
   WorldPosition,
 } from '../../shared';
 import { Button } from '../components';
+
+const PEDESTAL_ENDINGS: Readonly<Record<string, { id: EndingId; label: string }>> = {
+  'ending-restore': { id: 'RESTORE_TIME', label: 'Ending A — Restore Time' },
+  'ending-rewrite': { id: 'REWRITE_TIME', label: 'Ending B — Rewrite Time' },
+  'ending-destroy': { id: 'DESTROY_CORE', label: 'Ending C — Destroy Core' },
+};
 
 export interface InteractionPromptProps {
   sessionState: GameSessionState | null;
@@ -22,6 +29,7 @@ export interface InteractionPromptProps {
   onActivateAnchor: (objectId: WorldObjectId) => void;
   onCollectEnergyWell: (wellId: string) => void;
   onInspectObject: (objectId: WorldObjectId) => void;
+  onSelectEnding?: (endingId: EndingId) => void;
 }
 
 function distanceBetween(a: WorldPosition, b: WorldPosition): number {
@@ -43,6 +51,7 @@ export function InteractionPrompt({
   onActivateAnchor,
   onCollectEnergyWell,
   onInspectObject,
+  onSelectEnding,
 }: InteractionPromptProps) {
   if (!sessionState || sessionState.screen === 'PAUSED') {
     return null;
@@ -92,8 +101,23 @@ export function InteractionPrompt({
   );
 
   const canInspect = Boolean(nearbyObject && eraState && eraState.isVisible);
+  const endingChoiceReady = Boolean(
+    level.levelId === 'last-second' &&
+      activeEra === 'FUTURE' &&
+      level.puzzle.objectives.length > 0 &&
+      level.puzzle.objectives.every((obj) => obj.completed),
+  );
+  const nearbyEndingChoice =
+    nearbyObject && endingChoiceReady ? PEDESTAL_ENDINGS[nearbyObject.id] ?? null : null;
 
-  if (!canExtract && !canTransfer && !canActivateAnchor && !nearbyWell && !canInspect) {
+  if (
+    !canExtract &&
+    !canTransfer &&
+    !canActivateAnchor &&
+    !nearbyWell &&
+    !canInspect &&
+    !endingChoiceReady
+  ) {
     return null;
   }
 
@@ -161,14 +185,54 @@ export function InteractionPrompt({
           </Button>
         ) : null}
 
+        {nearbyEndingChoice && onSelectEnding ? (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={pending}
+            onClick={() => onSelectEnding(nearbyEndingChoice.id)}
+          >
+            [Enter] {nearbyEndingChoice.label}
+          </Button>
+        ) : endingChoiceReady && onSelectEnding ? (
+          <>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={pending}
+              onClick={() => onSelectEnding('RESTORE_TIME')}
+            >
+              Restore Time
+            </Button>
+            <Button
+              variant="chrono"
+              size="sm"
+              disabled={pending}
+              onClick={() => onSelectEnding('REWRITE_TIME')}
+            >
+              Rewrite Time
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              disabled={pending}
+              onClick={() => onSelectEnding('DESTROY_CORE')}
+            >
+              Destroy Core
+            </Button>
+          </>
+        ) : null}
+
         {canInspect && nearbyObject ? (
           <Button
-            variant="ghost"
+            variant={eraState?.isInspectableClue ? 'primary' : 'ghost'}
             size="sm"
             disabled={pending}
             onClick={() => onInspectObject(nearbyObject.id)}
           >
-            Inspect {nearbyObject.name}
+            {eraState?.isInspectableClue
+              ? `[R] Inspect Clue — ${nearbyObject.name}`
+              : `Inspect ${nearbyObject.name}`}
           </Button>
         ) : null}
       </div>

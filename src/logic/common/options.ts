@@ -37,4 +37,9 @@ export interface LogicEngineOptions {
    * Defaults to WORLD_DEFINITIONS.
    */
   worldDefinitions?: readonly WorldDefinition[];
+  /**
+   * Releases are scoped strictly to Levels 1–6 (World 1 + World 2 Level 6).
+   * Future-campaign preservation tests may pass `true` to unlock Levels 7–25.
+   */
+  allowUnreleasedCampaign?: boolean;
 }

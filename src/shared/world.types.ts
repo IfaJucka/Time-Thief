@@ -84,6 +84,8 @@ export interface EraObjectState {
   isWalkable: boolean;
   canExtractTime: boolean;
   canReceiveTime: boolean;
+  /** True when inspecting this object in the current era uncovers an uncollected clue. */
+  isInspectableClue?: boolean;
   extractableEssence: TimeEssenceType | null;
   acceptedEssence: TimeEssenceType | null;
   treeGrowthState?: TreeGrowthState;

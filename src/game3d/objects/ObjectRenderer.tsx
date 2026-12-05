@@ -38,6 +38,9 @@ export interface ObjectRendererProps {
 
 function formatObjectHint(obj: WorldObject, eraState: EraObjectState): string | null {
   const parts: string[] = [];
+  if (eraState.isInspectableClue) {
+    parts.push(`${CONTROLS.INSPECT.label} / Click Inspect Clue`);
+  }
   if (eraState.canExtractTime) {
     parts.push(`${CONTROLS.EXTRACT.label} Extract`);
   }
@@ -46,6 +49,9 @@ function formatObjectHint(obj: WorldObject, eraState: EraObjectState): string | 
   }
   if (obj.type === 'CHRONO_ANCHOR') {
     parts.push(`${CONTROLS.ACTIVATE.label} Activate`);
+  }
+  if (obj.type === 'ENDING_PEDESTAL' && eraState.stateKey === 'READY') {
+    parts.push(`${CONTROLS.ACTIVATE.label} Choose Ending`);
   }
   if (parts.length === 0) {
     return null;
@@ -79,6 +85,7 @@ function areObjectsVisuallyEqual(
         sA.isWalkable !== sB.isWalkable ||
         sA.canExtractTime !== sB.canExtractTime ||
         sA.canReceiveTime !== sB.canReceiveTime ||
+        sA.isInspectableClue !== sB.isInspectableClue ||
         sA.treeGrowthState !== sB.treeGrowthState ||
         sA.bridgeState !== sB.bridgeState ||
         sA.anchorState !== sB.anchorState

@@ -219,6 +219,15 @@ export function InteractionSystem({
           era: getSafeTimelineEra(state.timeline.activeEra),
         });
         handleResponse(target.id, res);
+      } else if (
+        event.code === CONTROLS.INSPECT.code &&
+        target.kind === 'OBJECT'
+      ) {
+        const res = bridge.dispatchCommand({
+          type: 'INSPECT_OBJECT',
+          targetObjectId: target.id,
+        });
+        handleResponse(target.id, res);
       } else if (event.code === CONTROLS.ACTIVATE.code) {
         if (target.kind === 'ENERGY_WELL') {
           const res = bridge.collectEnergyWell(target.id);

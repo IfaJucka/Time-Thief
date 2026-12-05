@@ -25,21 +25,30 @@ import {
   nextQualityTier,
   type QualityTier,
 } from '../config/quality';
+import { QualityTierProvider } from '../config/qualityContext';
 import type { GameSettingsData, WorldPosition } from '../../shared';
 import { LEVEL1_PROPOSED_LAYOUT } from '../config/level1Layout';
 import { createDevMockBridge } from '../dev/devMockBridge';
 import { EffectsManager } from '../effects/EffectsManager';
+import { PostProcessingPipeline } from '../effects/PostProcessingPipeline';
+import { GameAudioController } from '../audio/GameAudioController';
+import type { AudioVolumeSettings } from '../audio/AudioManager';
 import { EnvironmentManager } from '../environment/EnvironmentManager';
 import { LEVEL_VISUAL_DEFS } from '../levels';
+import { setActivePbrQualityTier } from '../materials/pbrMaterialLibrary';
 import { PlayerController } from '../player/PlayerController';
 import { requestGuidedCrossing } from '../systems/guidedCrossing';
 import { InteractionSystem } from '../systems/InteractionSystem';
-import { isFiniteWorldPosition } from '../systems/stateValidation';
+import { publishScenePerfSnapshot } from '../systems/performanceMonitor';
+import { isFiniteWorldPosition, getSafeTimelineEra } from '../systems/stateValidation';
 
 export interface GameCanvasProps {
   bridge?: Game3DBridge;
   graphicsQuality?: GameSettingsData['graphicsQuality'];
+  cameraSensitivity?: GameSettingsData['cameraSensitivity'];
+  audioSettings?: AudioVolumeSettings;
   adaptiveQuality?: boolean;
+  onSceneReady?: (levelId: string | null) => void;
   children?: ReactNode;
 }
 
@@ -79,11 +88,11 @@ function AdaptiveQualityMonitor({
     sampleTimeRef.current += clamped;
     frameCountRef.current += 1;
 
-    if (sampleTimeRef.current >= 2.2) {
+    if (sampleTimeRef.current >= 3.0) {
       const avgFrameMs = (sampleTimeRef.current / frameCountRef.current) * 1000;
       sampleTimeRef.current = 0;
       frameCountRef.current = 0;
-      if (avgFrameMs > 36) {
+      if (avgFrameMs > 45) {
         onStepDown();
       }
     }
@@ -123,13 +132,31 @@ class SceneErrorBoundary extends Component<
   }
 }
 
-function WebGLContextLifecycle() {
+function WebGLContextLifecycle({
+  quality,
+  onMaxAnisotropyDetected,
+}: {
+  quality: QualityTier;
+  onMaxAnisotropyDetected: (maxAnisotropy: number) => void;
+}) {
   const { gl } = useThree();
 
   useEffect(() => {
-    const canvas = gl.domElement;
+    onMaxAnisotropyDetected(gl.capabilities.getMaxAnisotropy());
+  }, [gl, onMaxAnisotropyDetected]);
+
+  useEffect(() => {
+    const qualitySettings = getQualitySettings(quality);
     gl.shadowMap.enabled = true;
-    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    gl.shadowMap.type = qualitySettings.enableSoftShadows
+      ? THREE.PCFSoftShadowMap
+      : THREE.PCFShadowMap;
+    gl.shadowMap.needsUpdate = true;
+    setActivePbrQualityTier(quality, gl.capabilities.getMaxAnisotropy());
+  }, [gl, quality]);
+
+  useEffect(() => {
+    const canvas = gl.domElement;
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       console.warn('[GameCanvas] WebGL context lost; waiting for restoration.');
@@ -226,12 +253,58 @@ function DevShortcuts({
   return null;
 }
 
-function DevRendererStatsLogger({ enabled }: { enabled: boolean }) {
+function DevRendererStatsLogger({
+  enabled,
+  quality,
+  onSceneReady,
+}: {
+  enabled: boolean;
+  quality: QualityTier;
+  onSceneReady?: (levelId: string | null) => void;
+}) {
   const { gl } = useThree();
   const levelId = useGameSelector((s) => s?.level?.levelId ?? null);
+  const activeEra = getSafeTimelineEra(useGameSelector((s) => s?.timeline?.activeEra));
   const loggedLevelIdRef = useRef<string | null>(null);
+  const notifiedReadyRef = useRef<string | null>(null);
+  const windowTimeRef = useRef(0);
+  const windowFramesRef = useRef(0);
+  const worstMsRef = useRef(0);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const dtMs = Math.min(delta, 0.25) * 1000;
+    windowTimeRef.current += dtMs;
+    windowFramesRef.current += 1;
+    if (dtMs > worstMsRef.current) {
+      worstMsRef.current = dtMs;
+    }
+
+    if (notifiedReadyRef.current !== levelId) {
+      notifiedReadyRef.current = levelId;
+      onSceneReady?.(levelId);
+    }
+
+    if (windowTimeRef.current >= 500 && windowFramesRef.current > 0) {
+      const avgMs = windowTimeRef.current / windowFramesRef.current;
+      const fps = avgMs > 0 ? Math.min(240, 1000 / avgMs) : 60;
+      publishScenePerfSnapshot({
+        fps: Math.round(fps * 10) / 10,
+        avgFrameMs: Math.round(avgMs * 100) / 100,
+        worstFrameMs: Math.round(worstMsRef.current * 100) / 100,
+        drawCalls: gl.info.render.calls,
+        triangles: gl.info.render.triangles,
+        geometries: gl.info.memory.geometries,
+        textures: gl.info.memory.textures,
+        quality,
+        levelId,
+        activeEra,
+        updatedAtMs: Date.now(),
+      });
+      windowTimeRef.current = 0;
+      windowFramesRef.current = 0;
+      worstMsRef.current = 0;
+    }
+
     if (!enabled || !levelId || loggedLevelIdRef.current === levelId) {
       return;
     }
@@ -248,16 +321,22 @@ function DevRendererStatsLogger({ enabled }: { enabled: boolean }) {
 function GameSceneContent({
   hasExternalBridge,
   quality,
+  cameraSensitivity,
+  audioSettings,
   adaptiveQuality,
   onCycleQuality,
   onStepDownQuality,
+  onSceneReady,
   children,
 }: {
   hasExternalBridge: boolean;
   quality: QualityTier;
+  cameraSensitivity: number;
+  audioSettings?: AudioVolumeSettings;
   adaptiveQuality: boolean;
   onCycleQuality: () => void;
   onStepDownQuality: () => void;
+  onSceneReady?: (levelId: string | null) => void;
   children?: ReactNode;
 }) {
   const bridge = useGame3DBridge();
@@ -280,6 +359,7 @@ function GameSceneContent({
   );
   const playerGroupRef = useRef<THREE.Group | null>(null);
   const isInputLockedRef = useRef(false);
+  const isSprintingRef = useRef(false);
 
   useEffect(() => {
     const unsub = bridge.subscribeToErrors((error) => {
@@ -324,24 +404,33 @@ function GameSceneContent({
         enabled={!hasExternalBridge && import.meta.env.DEV}
         onCycleQuality={onCycleQuality}
       />
-      <DevRendererStatsLogger enabled={import.meta.env.DEV} />
-      <EnvironmentManager quality={quality} />
+      <DevRendererStatsLogger
+        enabled={import.meta.env.DEV}
+        quality={quality}
+        onSceneReady={onSceneReady}
+      />
+      <EnvironmentManager quality={quality} playerPositionRef={playerPositionRef} />
       <InteractionSystem
         playerPositionRef={playerPositionRef}
         isInputLockedRef={isInputLockedRef}
         quality={quality}
       />
       <EffectsManager playerPositionRef={playerPositionRef} quality={quality} />
+      <GameAudioController audioSettings={audioSettings} />
       <PlayerController
         playerPositionRef={playerPositionRef}
         playerGroupRef={playerGroupRef}
         isInputLockedRef={isInputLockedRef}
+        isSprintingRef={isSprintingRef}
       />
       <ThirdPersonCamera
         followTargetRef={playerPositionRef}
         ignoreRootRef={playerGroupRef}
         focusPosition={focusPosition}
+        cameraSensitivity={cameraSensitivity}
+        isSprintingRef={isSprintingRef}
       />
+      {quality !== 'low' ? <PostProcessingPipeline quality={quality} /> : null}
       {children}
     </>
   );
@@ -354,7 +443,10 @@ function GameSceneContent({
 export function GameCanvas({
   bridge,
   graphicsQuality,
+  cameraSensitivity = 0.6,
+  audioSettings,
   adaptiveQuality = true,
+  onSceneReady,
   children,
 }: GameCanvasProps) {
   const [quality, setQuality] = useState<QualityTier>(() =>
@@ -362,6 +454,7 @@ export function GameCanvas({
       ? mapGraphicsQualityToTier(graphicsQuality)
       : detectDefaultQualityTier(),
   );
+  const [maxAnisotropy, setMaxAnisotropy] = useState(8);
 
   useEffect(() => {
     if (graphicsQuality) {
@@ -398,7 +491,7 @@ export function GameCanvas({
         antialias: quality !== 'low',
         powerPreference: 'high-performance',
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.45,
+        toneMappingExposure: 1.05,
         outputColorSpace: THREE.SRGBColorSpace,
       }}
       camera={{ fov: 50, near: 0.1, far: 150, position: [-14, 5.5, 9] }}
@@ -406,16 +499,24 @@ export function GameCanvas({
     >
       <SceneErrorBoundary>
         <Game3DBridgeProvider bridge={activeBridge}>
-          <WebGLContextLifecycle />
-          <GameSceneContent
-            hasExternalBridge={Boolean(bridge)}
-            quality={quality}
-            adaptiveQuality={adaptiveQuality}
-            onCycleQuality={cycleQuality}
-            onStepDownQuality={stepDownQuality}
-          >
-            {children}
-          </GameSceneContent>
+          <QualityTierProvider quality={quality} maxAnisotropy={maxAnisotropy}>
+            <WebGLContextLifecycle
+              quality={quality}
+              onMaxAnisotropyDetected={setMaxAnisotropy}
+            />
+            <GameSceneContent
+              hasExternalBridge={Boolean(bridge)}
+              quality={quality}
+              cameraSensitivity={cameraSensitivity}
+              audioSettings={audioSettings}
+              adaptiveQuality={adaptiveQuality}
+              onCycleQuality={cycleQuality}
+              onStepDownQuality={stepDownQuality}
+              onSceneReady={onSceneReady}
+            >
+              {children}
+            </GameSceneContent>
+          </QualityTierProvider>
         </Game3DBridgeProvider>
       </SceneErrorBoundary>
     </Canvas>

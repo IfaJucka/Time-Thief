@@ -3,9 +3,10 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { TimelineEra, WorldPosition, TreeGrowthState } from '../../shared';
 import { getQualitySettings, type QualityTier } from '../config/quality';
-import { useProceduralMaterial } from '../materials/proceduralTextures';
+import { usePbrMaterial } from '../materials/pbrMaterialLibrary';
 import type { LevelVisualBounds } from '../levels';
-import { buildRootBridge, buildVoxelTree, type TreeCube, type VoxelTreeForm } from './treeBuilder';
+import { buildRealisticTreeGeometry } from './realisticTreeGeometry';
+import type { VoxelTreeForm } from './treeBuilder';
 
 const NO_RAYCAST: THREE.Object3D['raycast'] = () => undefined;
 const SHARED_TRANSFORM = new THREE.Object3D();
@@ -13,33 +14,37 @@ const SHARED_COLOR = new THREE.Color();
 
 function getLeafPalette(era: TimelineEra): readonly string[] {
   return era === 'FUTURE'
-    ? ['#4EC6B7', '#70D5C9', '#8A75D8']
+    ? ['#3EB7A8', '#58C7BB', '#7D68C8']
     : era === 'PRESENT'
-      ? ['#71BA58', '#8ACD63', '#D7A65A']
-      : ['#68A94B', '#80BC58', '#9BCB67'];
+      ? ['#548A45', '#679E53', '#A6884A']
+      : ['#4D8C3F', '#61A04B', '#79B258'];
 }
 
-function matricesFor(
-  mesh: THREE.InstancedMesh | null,
-  cubes: readonly TreeCube[],
-  colors?: readonly string[],
+function attachWindSwayShader(
+  material: THREE.MeshStandardMaterial,
+  timeUniform: { value: number },
+  amplitude: number,
 ): void {
-  if (!mesh) return;
-  cubes.forEach((cube, index) => {
-    SHARED_TRANSFORM.position.set(...cube.position);
-    SHARED_TRANSFORM.scale.set(...cube.scale);
-    SHARED_TRANSFORM.rotation.set(0, cube.variation * 0.17, 0);
-    SHARED_TRANSFORM.updateMatrix();
-    mesh.setMatrixAt(index, SHARED_TRANSFORM.matrix);
-    if (colors) {
-      SHARED_COLOR.set(colors[cube.variation % colors.length]!);
-      mesh.setColorAt(index, SHARED_COLOR);
-    }
-  });
-  mesh.count = cubes.length;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  mesh.computeBoundingSphere();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = timeUniform;
+    shader.uniforms.uWindAmp = { value: amplitude };
+    shader.vertexShader = `
+      uniform float uWindTime;
+      uniform float uWindAmp;
+      ${shader.vertexShader}
+    `.replace(
+      '#include <begin_vertex>',
+      `
+        #include <begin_vertex>
+        float windHeight = max(0.0, transformed.y - 1.0);
+        float sway = sin(uWindTime * 1.65 + transformed.x * 0.9 + transformed.z * 0.7) * uWindAmp * windHeight;
+        transformed.x += sway;
+        transformed.z += sway * 0.55;
+      `,
+    );
+  };
+  material.customProgramCacheKey = () => `tree-wind-${amplitude.toFixed(3)}`;
+  material.needsUpdate = true;
 }
 
 export const VoxelTreeModel = memo(function VoxelTreeModel({
@@ -61,149 +66,171 @@ export const VoxelTreeModel = memo(function VoxelTreeModel({
   showRootBridge?: boolean;
   showFruit?: boolean;
 }) {
-  const woodRef = useRef<THREE.InstancedMesh>(null);
-  const leafRef = useRef<THREE.InstancedMesh>(null);
-  const fruitRef = useRef<THREE.InstancedMesh>(null);
-  const bridgeRootRef = useRef<THREE.InstancedMesh>(null);
   const fallingLeafRef = useRef<THREE.InstancedMesh>(null);
-  const canopyRef = useRef<THREE.Group>(null);
   const scratch = useMemo(() => new THREE.Object3D(), []);
-  const shape = useMemo(() => buildVoxelTree(seed, form), [form, seed]);
-  const bridgeRoots = useMemo(() => buildRootBridge(seed), [seed]);
+  const windTimeUniform = useMemo(() => ({ value: 0 }), []);
   const settings = getQualitySettings(quality);
+
+  const treeGeom = useMemo(
+    () => buildRealisticTreeGeometry(seed, form, quality),
+    [form, quality, seed],
+  );
+  const fallingLeafGeom = useMemo(() => {
+    const geom = new THREE.PlaneGeometry(0.18, 0.12);
+    return geom;
+  }, []);
+
+  const barkColor =
+    growth === 'DEPLETED_TREE'
+      ? '#73685A'
+      : era === 'FUTURE'
+        ? '#6D5878'
+        : '#735135';
+  const targetBarkColor = useMemo(() => new THREE.Color(barkColor), [barkColor]);
   const leafPalette = useMemo(() => getLeafPalette(era), [era]);
   const targetLeafTint = useMemo(
-    () => new THREE.Color(growth === 'DEPLETED_TREE' ? '#9B9A8D' : '#FFFFFF'),
-    [growth],
+    () =>
+      new THREE.Color(
+        growth === 'DEPLETED_TREE' ? '#707368' : leafPalette[0]!,
+      ),
+    [growth, leafPalette],
   );
-  const unitBox = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
-  const barkColor = growth === 'DEPLETED_TREE'
-    ? '#9D8F7A'
-    : era === 'FUTURE'
-      ? '#9E7C9F'
-      : '#A87343';
-  const targetBarkColor = useMemo(() => new THREE.Color(barkColor), [barkColor]);
-  const barkMaterial = useProceduralMaterial('bark', '#FFFFFF', settings.textureSize, 1);
-  const leafMaterial = useProceduralMaterial('leaves', '#FFFFFF', settings.textureSize, 1);
-  const fruitMaterial = useMemo(
-    () => new THREE.MeshStandardMaterial({
-      color: era === 'FUTURE' ? '#B7A1FF' : era === 'PRESENT' ? '#E1A65C' : '#E8C75B',
-      emissive: era === 'FUTURE' ? '#7C6CD1' : '#7C9D38',
-      emissiveIntensity: era === 'FUTURE' ? 0.34 : 0.08,
-      roughness: 0.8,
-      flatShading: true,
-    }),
-    [era],
-  );
-  const fallingCount = settings.enableExtras ? 6 : 2;
-  const visibleLeafCount = growth === 'DEPLETED_TREE'
-    ? Math.max(2, Math.floor(shape.leaves.length * 0.22))
-    : growth === 'YOUNG_TREE'
-      ? Math.max(2, Math.floor(shape.leaves.length * 0.58))
-      : growth === 'INFUSED_SPROUT'
-        ? Math.min(2, shape.leaves.length)
-        : growth === 'DORMANT_SEED'
-          ? 0
-          : shape.leaves.length;
+
+  const barkMaterial = usePbrMaterial({
+    kind: 'bark',
+    color: '#FFFFFF',
+    resolution: settings.textureSize,
+    roughness: 0.9,
+  });
+  const leafMaterial = usePbrMaterial({
+    kind: 'leaves',
+    color: '#FFFFFF',
+    resolution: settings.textureSize,
+    roughness: 0.68,
+  });
 
   useEffect(() => {
-    matricesFor(woodRef.current, shape.wood);
-    matricesFor(leafRef.current, shape.leaves, leafPalette);
-    matricesFor(fruitRef.current, shape.fruit);
-    matricesFor(bridgeRootRef.current, bridgeRoots);
-    if (leafRef.current) leafRef.current.count = visibleLeafCount;
-  }, [bridgeRoots, leafPalette, shape, visibleLeafCount]);
+    if (quality !== 'low') {
+      attachWindSwayShader(leafMaterial, windTimeUniform, 0.032);
+    }
+  }, [leafMaterial, quality, windTimeUniform]);
 
-  useEffect(() => () => {
-    fruitMaterial.dispose();
-    unitBox.dispose();
-  }, [fruitMaterial, unitBox]);
+  const fruitMaterial = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: era === 'FUTURE' ? '#B7A1FF' : era === 'PRESENT' ? '#D69A50' : '#E0BC4B',
+        emissive: era === 'FUTURE' ? '#7C6CD1' : '#3C5920',
+        emissiveIntensity: era === 'FUTURE' ? 0.35 : 0.08,
+        roughness: 0.55,
+      }),
+    [era],
+  );
+
+  const fallingCount = settings.enableExtras ? 6 : 2;
+  const hasLeaves = growth !== 'DORMANT_SEED' && growth !== 'INFUSED_SPROUT';
+  const canopyScale =
+    growth === 'DEPLETED_TREE'
+      ? 0.58
+      : growth === 'YOUNG_TREE'
+        ? 0.72
+        : 1.0;
+
+  useEffect(() => {
+    return () => {
+      treeGeom.wood.dispose();
+      treeGeom.leaves.dispose();
+      treeGeom.fruit.dispose();
+      treeGeom.rootBridge.dispose();
+      fallingLeafGeom.dispose();
+      fruitMaterial.dispose();
+    };
+  }, [fallingLeafGeom, fruitMaterial, treeGeom]);
 
   useFrame(({ clock }) => {
     const time = clock.elapsedTime;
-    barkMaterial.color.lerp(targetBarkColor, 0.04);
-    if (canopyRef.current) {
-      canopyRef.current.rotation.z = Math.sin(time * 0.7 + seed.length) * 0.018;
-      canopyRef.current.rotation.x = Math.cos(time * 0.53 + seed.length) * 0.012;
-    }
-    if (leafRef.current) {
-      leafRef.current.visible = visibleLeafCount > 0;
-      leafMaterial.color.lerp(targetLeafTint, 0.04);
-      leafMaterial.emissive.set(era === 'FUTURE' ? '#38CFC8' : highlighted ? '#42D9D0' : '#000000');
-      leafMaterial.emissiveIntensity = era === 'FUTURE'
-        ? 0.2 + Math.sin(time * 2.4) * 0.08
-        : highlighted ? 0.24 + Math.sin(time * 4) * 0.1 : 0;
-    }
-    if (bridgeRootRef.current) {
-      bridgeRootRef.current.visible = showRootBridge;
-    }
-    if (fruitRef.current) {
-      fruitRef.current.visible = showFruit;
-    }
+    windTimeUniform.value = time;
+    barkMaterial.color.lerp(targetBarkColor, 0.06);
+    leafMaterial.color.lerp(targetLeafTint, 0.06);
+    leafMaterial.emissive.set(
+      era === 'FUTURE' ? '#2FA8A2' : highlighted ? '#42D9D0' : '#000000',
+    );
+    leafMaterial.emissiveIntensity =
+      era === 'FUTURE'
+        ? 0.16 + Math.sin(time * 2.4) * 0.06
+        : highlighted
+          ? 0.22 + Math.sin(time * 4) * 0.08
+          : 0;
+
     if (fallingLeafRef.current) {
       const active = growth === 'MATURE_TREE' || growth === 'GIANT_TREE_ROOT_BRIDGE';
       fallingLeafRef.current.visible = active && era !== 'FUTURE';
-      for (let index = 0; index < fallingCount; index += 1) {
-        const cycle = (time * 0.18 + index / fallingCount) % 1;
-        scratch.position.set(
-          Math.sin(time * 0.4 + index) * 1.35,
-          4 - cycle * 4,
-          Math.cos(time * 0.31 + index * 2) * 1.25,
-        );
-        scratch.rotation.set(cycle * 3, time * 0.5 + index, cycle * 2);
-        scratch.scale.setScalar(0.18);
-        scratch.updateMatrix();
-        fallingLeafRef.current.setMatrixAt(index, scratch.matrix);
+      if (fallingLeafRef.current.visible) {
+        for (let index = 0; index < fallingCount; index += 1) {
+          const cycle = (time * 0.18 + index / fallingCount) % 1;
+          scratch.position.set(
+            Math.sin(time * 0.4 + index) * 1.45,
+            4.1 - cycle * 4.0,
+            Math.cos(time * 0.31 + index * 2) * 1.35,
+          );
+          scratch.rotation.set(cycle * 3, time * 0.5 + index, cycle * 2);
+          scratch.scale.setScalar(1.0);
+          scratch.updateMatrix();
+          fallingLeafRef.current.setMatrixAt(index, scratch.matrix);
+        }
+        fallingLeafRef.current.instanceMatrix.needsUpdate = true;
       }
-      fallingLeafRef.current.instanceMatrix.needsUpdate = true;
     }
   });
 
   return (
-    <>
-      <instancedMesh
-        ref={woodRef}
-        args={[unitBox, barkMaterial, Math.max(1, shape.wood.length)]}
+    <group name="realistic-tree-model">
+      <mesh
+        geometry={treeGeom.wood}
+        material={barkMaterial}
         castShadow
         receiveShadow
-        frustumCulled={false}
-        name="voxel-tree-bark-branches-roots"
+        frustumCulled={true}
+        name="realistic-tree-trunk-branches"
       />
-      <group ref={canopyRef}>
-        <instancedMesh
-          ref={leafRef}
-          args={[unitBox, leafMaterial, Math.max(1, shape.leaves.length)]}
+      {hasLeaves && (
+        <mesh
+          geometry={treeGeom.leaves}
+          material={leafMaterial}
+          scale={[canopyScale, canopyScale, canopyScale]}
           castShadow={quality !== 'low'}
           receiveShadow
-          frustumCulled={false}
+          frustumCulled={true}
           raycast={NO_RAYCAST}
-          name="voxel-tree-layered-leaves"
+          name="realistic-tree-canopy"
         />
-      </group>
-      <instancedMesh
-        ref={fruitRef}
-        args={[unitBox, fruitMaterial, Math.max(1, shape.fruit.length)]}
-        frustumCulled={false}
-        raycast={NO_RAYCAST}
-        name="voxel-tree-fruit-cubes"
-      />
-      <instancedMesh
-        ref={bridgeRootRef}
-        args={[unitBox, barkMaterial, bridgeRoots.length]}
-        castShadow
-        receiveShadow
-        visible={showRootBridge}
-        frustumCulled={false}
-        name="voxel-giant-root-bridge"
-      />
+      )}
+      {showFruit && (
+        <mesh
+          geometry={treeGeom.fruit}
+          material={fruitMaterial}
+          frustumCulled={true}
+          raycast={NO_RAYCAST}
+          name="realistic-tree-fruit"
+        />
+      )}
+      {showRootBridge && (
+        <mesh
+          geometry={treeGeom.rootBridge}
+          material={barkMaterial}
+          castShadow
+          receiveShadow
+          frustumCulled={true}
+          name="realistic-giant-root-bridge"
+        />
+      )}
       <instancedMesh
         ref={fallingLeafRef}
-        args={[unitBox, leafMaterial, fallingCount]}
-        frustumCulled={false}
+        args={[fallingLeafGeom, leafMaterial, fallingCount]}
+        frustumCulled={true}
         raycast={NO_RAYCAST}
-        name="voxel-falling-leaves"
+        name="realistic-falling-leaves"
       />
-    </>
+    </group>
   );
 });
 
@@ -220,17 +247,58 @@ export const VoxelTreeScatter = memo(function VoxelTreeScatter({
   quality: QualityTier;
   fixedSites?: readonly { position: WorldPosition; scale: number; rotationY?: number }[];
 }) {
-  const woodRef = useRef<THREE.InstancedMesh>(null);
-  const leafRef = useRef<THREE.InstancedMesh>(null);
-  const canopyRef = useRef<THREE.Group>(null);
+  const oakWoodRef = useRef<THREE.InstancedMesh>(null);
+  const oakLeafRef = useRef<THREE.InstancedMesh>(null);
+  const pineWoodRef = useRef<THREE.InstancedMesh>(null);
+  const pineLeafRef = useRef<THREE.InstancedMesh>(null);
+  const windTimeUniform = useMemo(() => ({ value: 0 }), []);
+
   const settings = getQualitySettings(quality);
   const leafPalette = useMemo(() => getLeafPalette(era), [era]);
-  const woodMaterial = useProceduralMaterial('bark', '#A87343', settings.textureSize, 1);
-  const leafMaterial = useProceduralMaterial('leaves', '#FFFFFF', settings.textureSize, 1);
-  const geometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
-  const trees = useMemo(() => {
-    const forms: readonly VoxelTreeForm[] = ['oak', 'pine', 'bush'];
-    const sites: WorldPosition[] = [
+
+  const woodMaterial = usePbrMaterial({
+    kind: 'bark',
+    color: era === 'FUTURE' ? '#6D5878' : '#735135',
+    resolution: settings.textureSize,
+    roughness: 0.9,
+  });
+  const leafMaterial = usePbrMaterial({
+    kind: 'leaves',
+    color: '#FFFFFF',
+    resolution: settings.textureSize,
+    roughness: 0.7,
+  });
+
+  useEffect(() => {
+    if (quality !== 'low') {
+      attachWindSwayShader(leafMaterial, windTimeUniform, 0.025);
+    }
+  }, [leafMaterial, quality, windTimeUniform]);
+
+  const oakGeom = useMemo(
+    () => buildRealisticTreeGeometry(`scatter-oak-${era}`, 'oak', quality),
+    [era, quality],
+  );
+  const pineGeom = useMemo(
+    () => buildRealisticTreeGeometry(`scatter-pine-${era}`, 'pine', quality),
+    [era, quality],
+  );
+
+  useEffect(() => {
+    return () => {
+      oakGeom.wood.dispose();
+      oakGeom.leaves.dispose();
+      oakGeom.fruit.dispose();
+      oakGeom.rootBridge.dispose();
+      pineGeom.wood.dispose();
+      pineGeom.leaves.dispose();
+      pineGeom.fruit.dispose();
+      pineGeom.rootBridge.dispose();
+    };
+  }, [oakGeom, pineGeom]);
+
+  const { oakSites, pineSites } = useMemo(() => {
+    const defaultSites: WorldPosition[] = [
       { x: bounds.minX + 3.5, y: 0, z: bounds.minZ + 3.5 },
       { x: bounds.maxX - 3.5, y: 0, z: bounds.minZ + 3.5 },
       { x: bounds.minX + 3.5, y: 0, z: bounds.maxZ - 3.5 },
@@ -240,106 +308,117 @@ export const VoxelTreeScatter = memo(function VoxelTreeScatter({
       { x: bounds.minX + 6, y: 0, z: bounds.maxZ - 5.5 },
       { x: bounds.maxX - 6, y: 0, z: bounds.minZ + 5.5 },
     ];
-    const selectedSites = fixedSites
+    const selected = fixedSites
       ? fixedSites.slice(0, settings.treeCount).map((site) => ({
           position: site.position,
           scale: site.scale,
           rotationY: site.rotationY ?? 0,
         }))
-      : sites
-      .filter((site) =>
-        Math.abs(site.z) > 3 &&
-        objects.every((object) => Math.hypot(object.x - site.x, object.z - site.z) > 3),
-      )
-      .slice(0, settings.treeCount)
-      .map((position, index) => ({ position, scale: 0.72 + (index % 3) * 0.12, rotationY: index * 0.43 }));
-    return selectedSites.map(({ position, scale, rotationY }, index) => {
-        const form = forms[(index + (era === 'PAST' ? 0 : era === 'PRESENT' ? 1 : 2)) % forms.length]!;
-        const seed = `${position.x}:${position.z}:${era}:${form}`;
-        return {
-          position,
-          form,
-          shape: buildVoxelTree(seed, form),
-          scale,
-          rotationY,
-        };
-      });
+      : defaultSites
+          .filter(
+            (site) =>
+              Math.abs(site.z) > 3 &&
+              objects.every((object) => Math.hypot(object.x - site.x, object.z - site.z) > 3),
+          )
+          .slice(0, settings.treeCount)
+          .map((position, index) => ({
+            position,
+            scale: 0.78 + (index % 3) * 0.14,
+            rotationY: index * 0.85,
+          }));
+
+    const oaks: typeof selected = [];
+    const pines: typeof selected = [];
+    selected.forEach((site, idx) => {
+      if ((idx + (era === 'PRESENT' ? 1 : 0)) % 2 === 0) {
+        oaks.push(site);
+      } else {
+        pines.push(site);
+      }
+    });
+    return { oakSites: oaks, pineSites: pines };
   }, [bounds, era, fixedSites, objects, settings.treeCount]);
-  const woodCubes = useMemo(
-    () => trees.flatMap((tree) => tree.shape.wood.map((cube) => ({ cube, tree }))),
-    [trees],
-  );
-  const leafCubes = useMemo(
-    () => trees.flatMap((tree) => tree.shape.leaves.map((cube) => ({ cube, tree }))),
-    [trees],
-  );
-  const scratch = useMemo(() => new THREE.Object3D(), []);
 
   useEffect(() => {
-    const setInstances = (
-      mesh: THREE.InstancedMesh | null,
-      items: typeof woodCubes,
-      colors?: readonly string[],
+    const populate = (
+      woodMesh: THREE.InstancedMesh | null,
+      leafMesh: THREE.InstancedMesh | null,
+      items: typeof oakSites,
     ) => {
-      if (!mesh) return;
-      items.forEach(({ cube, tree }, index) => {
-        scratch.position.set(
-          tree.position.x + cube.position[0] * tree.scale,
-          tree.position.y + cube.position[1] * tree.scale,
-          tree.position.z + cube.position[2] * tree.scale,
-        );
-        scratch.scale.set(
-          cube.scale[0] * tree.scale,
-          cube.scale[1] * tree.scale,
-          cube.scale[2] * tree.scale,
-        );
-        scratch.rotation.set(0, tree.rotationY, 0);
-        scratch.updateMatrix();
-        mesh.setMatrixAt(index, scratch.matrix);
-        if (colors) {
-          SHARED_COLOR.set(colors[cube.variation % colors.length]!);
-          mesh.setColorAt(index, SHARED_COLOR);
-        }
+      if (!woodMesh || !leafMesh) return;
+      items.forEach((item, index) => {
+        SHARED_TRANSFORM.position.set(item.position.x, item.position.y, item.position.z);
+        SHARED_TRANSFORM.rotation.set(0, item.rotationY, 0);
+        SHARED_TRANSFORM.scale.setScalar(item.scale);
+        SHARED_TRANSFORM.updateMatrix();
+        woodMesh.setMatrixAt(index, SHARED_TRANSFORM.matrix);
+        leafMesh.setMatrixAt(index, SHARED_TRANSFORM.matrix);
+        SHARED_COLOR.set(leafPalette[index % leafPalette.length]!);
+        leafMesh.setColorAt(index, SHARED_COLOR);
       });
-      mesh.count = items.length;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
+      woodMesh.count = items.length;
+      leafMesh.count = items.length;
+      woodMesh.instanceMatrix.needsUpdate = true;
+      leafMesh.instanceMatrix.needsUpdate = true;
+      if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
+      woodMesh.computeBoundingSphere();
+      leafMesh.computeBoundingSphere();
     };
-    setInstances(woodRef.current, woodCubes);
-    setInstances(leafRef.current, leafCubes, leafPalette);
-  }, [leafCubes, leafPalette, scratch, woodCubes]);
 
-  useEffect(() => () => geometry.dispose(), [geometry]);
+    populate(oakWoodRef.current, oakLeafRef.current, oakSites);
+    populate(pineWoodRef.current, pineLeafRef.current, pineSites);
+  }, [leafPalette, oakSites, pineSites]);
 
   useFrame(({ clock }) => {
-    if (canopyRef.current) {
-      canopyRef.current.rotation.z = Math.sin(clock.elapsedTime * 0.65) * 0.012;
-    }
+    windTimeUniform.value = clock.elapsedTime;
   });
 
   return (
-    <>
-      <instancedMesh
-        ref={woodRef}
-        args={[geometry, woodMaterial, Math.max(1, woodCubes.length)]}
-        castShadow={quality !== 'low'}
-        receiveShadow
-        frustumCulled={false}
-        raycast={NO_RAYCAST}
-        name="instanced-scenery-tree-wood"
-      />
-      <group ref={canopyRef}>
-        <instancedMesh
-          ref={leafRef}
-          args={[geometry, leafMaterial, Math.max(1, leafCubes.length)]}
-          castShadow={quality === 'high'}
-          receiveShadow
-          frustumCulled={false}
-          raycast={NO_RAYCAST}
-          name="instanced-scenery-tree-leaves"
-        />
-      </group>
-    </>
+    <group name="instanced-realistic-trees">
+      {oakSites.length > 0 && (
+        <>
+          <instancedMesh
+            ref={oakWoodRef}
+            args={[oakGeom.wood, woodMaterial, oakSites.length]}
+            castShadow={quality !== 'low'}
+            receiveShadow
+            frustumCulled={true}
+            raycast={NO_RAYCAST}
+            name="instanced-oak-trunks"
+          />
+          <instancedMesh
+            ref={oakLeafRef}
+            args={[oakGeom.leaves, leafMaterial, oakSites.length]}
+            castShadow={quality === 'high'}
+            receiveShadow
+            frustumCulled={true}
+            raycast={NO_RAYCAST}
+            name="instanced-oak-canopies"
+          />
+        </>
+      )}
+      {pineSites.length > 0 && (
+        <>
+          <instancedMesh
+            ref={pineWoodRef}
+            args={[pineGeom.wood, woodMaterial, pineSites.length]}
+            castShadow={quality !== 'low'}
+            receiveShadow
+            frustumCulled={true}
+            raycast={NO_RAYCAST}
+            name="instanced-pine-trunks"
+          />
+          <instancedMesh
+            ref={pineLeafRef}
+            args={[pineGeom.leaves, leafMaterial, pineSites.length]}
+            castShadow={quality === 'high'}
+            receiveShadow
+            frustumCulled={true}
+            raycast={NO_RAYCAST}
+            name="instanced-pine-canopies"
+          />
+        </>
+      )}
+    </group>
   );
 });

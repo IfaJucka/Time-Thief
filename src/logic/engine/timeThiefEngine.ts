@@ -5,12 +5,17 @@
  * and ImpactReportGenerator through one shared LogicContext.
  */
 
-import { DEFAULT_CHARACTER_ID, MVP_LEVEL_ID } from '../../shared';
+import {
+  DEFAULT_CHARACTER_ID,
+  ENDING_IDS,
+  MVP_LEVEL_ID,
+} from '../../shared';
 import type {
   CharacterId,
   ChronoActionRequest,
   ChronoActionResult,
   EndingId,
+  EndingSelectedEvent,
   GameEnginePort,
   GameEvent,
   GameSessionState,
@@ -34,6 +39,10 @@ import { createLogicContext, type LogicContext } from '../common/context';
 import { createRejectionData, type LogicRejectionCode } from '../common/errors';
 import type { LogicEngineOptions } from '../common/options';
 import { BROKEN_BRIDGE_BUNDLE } from '../data/brokenBridgeLevel';
+import {
+  CAMPAIGN_LEVEL_BUNDLES,
+  PEDESTAL_TO_ENDING,
+} from '../data/campaignLevels';
 import { EventHistory } from '../history/eventHistory';
 import { LevelManager } from '../progression/levelManager';
 import {
@@ -73,6 +82,7 @@ export class TimeThiefEngine implements GameEnginePort {
   private readonly eventHistory: EventHistory;
   private readonly impactReportGenerator: ImpactReportGenerator;
   private readonly enableTutorial: boolean;
+  private readonly enforceInteractionRange: boolean;
   private tutorialCompleted: boolean;
   private tutorialStatus: TutorialStatus;
   private settings: GameSettingsData;
@@ -83,6 +93,7 @@ export class TimeThiefEngine implements GameEnginePort {
   constructor(options: LogicEngineOptions = {}) {
     this.context = createLogicContext(options);
     this.enableTutorial = options.enableTutorial ?? true;
+    this.enforceInteractionRange = options.enforceInteractionRange ?? true;
     this.tutorialCompleted = options.tutorialCompleted ?? false;
     this.tutorialStatus = this.tutorialCompleted ? 'COMPLETED' : 'NOT_STARTED';
     this.settings = {
@@ -90,10 +101,13 @@ export class TimeThiefEngine implements GameEnginePort {
       tutorialReplayEnabled: this.tutorialCompleted,
     };
 
-    const bundles = options.levelBundles ?? [BROKEN_BRIDGE_BUNDLE];
-    this.levelManager = new LevelManager(bundles);
+    const bundles = options.levelBundles ?? CAMPAIGN_LEVEL_BUNDLES;
+    this.levelManager = new LevelManager(bundles, options);
     this.worldProgressionManager = new WorldProgressionManager(
-      this.context,
+      {
+        ...this.context,
+        allowUnreleasedCampaign: options.allowUnreleasedCampaign,
+      },
       this.context.metadata,
       options.worldDefinitions,
     );
@@ -397,17 +411,67 @@ export class TimeThiefEngine implements GameEnginePort {
       return this.reject('OBJECT_NOT_FOUND');
     }
 
+    const activeEra = this.state.timeline.activeEra;
+    const completedObjectiveIds = this.state.level.puzzle.objectives
+      .filter((o) => o.completed)
+      .map((o) => o.id);
+
+    let nextObjects = this.state.level.objects;
+    let nextPuzzle = this.state.level.puzzle;
+    let emittedEvents: readonly GameEvent[] = [];
+
+    if (targetObjectId !== null) {
+      const targetObj = this.state.level.objects[targetObjectId];
+      const dist = targetObj
+        ? Math.hypot(
+            targetObj.position.x - this.state.player.position.x,
+            targetObj.position.y - this.state.player.position.y,
+            targetObj.position.z - this.state.player.position.z,
+          )
+        : Infinity;
+      const inRange =
+        !this.enforceInteractionRange ||
+        (targetObj !== undefined && dist <= targetObj.interactionRadius + 0.5);
+
+      if (inRange) {
+        const inspectResult = this.objectStateEngine.applyInspectTransition(
+          this.state.level.objects,
+          this.activeBundle,
+          activeEra,
+          targetObjectId,
+          completedObjectiveIds,
+        );
+        if (inspectResult.events.length > 0) {
+          nextObjects = inspectResult.objects;
+          const evaluated = this.puzzleValidator.evaluatePuzzleState(
+            this.state.level.puzzle,
+            nextObjects,
+            this.activeBundle,
+          );
+          nextPuzzle = evaluated.puzzle;
+          this.eventHistory.appendAll(inspectResult.events);
+          emittedEvents = inspectResult.events;
+        }
+      }
+    }
+
     this.state = {
       ...this.state,
       player: {
         ...this.state.player,
         inspectedObjectId: targetObjectId,
       },
+      level: {
+        ...this.state.level,
+        objects: nextObjects,
+        puzzle: nextPuzzle,
+      },
+      eventHistory: this.eventHistory.getEvents(),
     };
 
     return {
       state: this.getState(),
-      events: [],
+      events: emittedEvents,
     };
   }
 
@@ -437,6 +501,26 @@ export class TimeThiefEngine implements GameEnginePort {
   activateAnchor(targetObjectId: WorldObjectId): LogicStepResult {
     if (this.isPaused()) {
       return this.reject('GAME_PAUSED');
+    }
+
+    if (this.activeBundle.level.completionCondition.requiresEndingChoice) {
+      const mappedEnding = PEDESTAL_TO_ENDING[targetObjectId];
+      if (!mappedEnding) {
+        return this.reject('ENDING_NOT_AVAILABLE');
+      }
+      const pedestalObj = this.state.level.objects[targetObjectId];
+      if (
+        pedestalObj &&
+        this.enforceInteractionRange
+      ) {
+        const dx = this.state.player.position.x - pedestalObj.position.x;
+        const dy = this.state.player.position.y - pedestalObj.position.y;
+        const dz = this.state.player.position.z - pedestalObj.position.z;
+        if (Math.hypot(dx, dy, dz) > pedestalObj.interactionRadius) {
+          return this.reject('ANCHOR_OUT_OF_RANGE');
+        }
+      }
+      return this.selectEnding(mappedEnding);
     }
 
     const tutValidation = this.tutorialManager.validateAnchorActivation(
@@ -741,8 +825,147 @@ export class TimeThiefEngine implements GameEnginePort {
     };
   }
 
-  selectEnding(_endingId: EndingId): LogicStepResult {
-    return this.reject('NOT_IMPLEMENTED');
+  selectEnding(endingId: EndingId): LogicStepResult {
+    if (this.isPaused()) {
+      return this.reject('GAME_PAUSED');
+    }
+
+    const condition = this.activeBundle.level.completionCondition;
+    if (
+      !condition.requiresEndingChoice ||
+      !(ENDING_IDS as readonly string[]).includes(endingId)
+    ) {
+      return this.reject('ENDING_NOT_AVAILABLE');
+    }
+
+    if (this.state.timeline.activeEra !== condition.requiredEra) {
+      return this.reject('ENDING_NOT_AVAILABLE');
+    }
+
+    const preEval = this.puzzleValidator.evaluatePuzzleState(
+      this.state.level.puzzle,
+      this.state.level.objects,
+      this.activeBundle,
+    );
+    if (preEval.validation.missingRequirements.length > 0) {
+      return this.reject('ENDING_NOT_AVAILABLE');
+    }
+
+    const activation = this.objectStateEngine.applyAnchorActivation(
+      this.state.level.objects,
+      this.activeBundle,
+      condition.anchorObjectId,
+      this.state.timeline.activeEra,
+    );
+
+    // Also update the chosen ending pedestal state to SELECTED when present in stateCatalog
+    const chosenPedestalId = Object.entries(PEDESTAL_TO_ENDING).find(
+      ([, id]) => id === endingId,
+    )?.[0];
+    if (chosenPedestalId && activation.objects[chosenPedestalId]) {
+      const selectedTemplate =
+        this.activeBundle.stateCatalog[chosenPedestalId]?.[
+          this.state.timeline.activeEra
+        ]?.SELECTED;
+      if (selectedTemplate) {
+        activation.objects[chosenPedestalId] = {
+          ...activation.objects[chosenPedestalId]!,
+          statesByEra: {
+            ...activation.objects[chosenPedestalId]!.statesByEra,
+            [this.state.timeline.activeEra]: { ...selectedTemplate },
+          },
+        };
+      }
+    }
+
+    const puzzleMeta = this.context.metadata.next('puzzle');
+    const solvedPuzzle = {
+      ...preEval.puzzle,
+      status: 'SOLVED' as const,
+      solvedAtMs: puzzleMeta.timestampMs,
+    };
+
+    const initialObjects = createInitialObjectsFromLevel(
+      this.activeBundle.level,
+    );
+    const previewEvents: readonly GameEvent[] = [
+      ...activation.events,
+    ];
+    const generatedReport = this.impactReportGenerator.generateReport({
+      level: this.activeBundle.level,
+      initialObjects,
+      finalObjects: activation.objects,
+      history: [...this.eventHistory.getEvents(), ...previewEvents],
+      energyRemaining: this.state.chronoCore.currentEnergy,
+      startedAtMs: this.state.progress.startedAtMs,
+      completedAtMs: puzzleMeta.timestampMs,
+    });
+
+    const completionInfo: LevelCompletionInfo = {
+      ...generatedReport.completionInfo,
+      endingSelected: endingId,
+    };
+
+    const completedEvent: PuzzleCompletedEvent = {
+      type: 'PUZZLE_COMPLETED',
+      metadata: puzzleMeta,
+      completion: completionInfo,
+    };
+
+    const progressionUpdate = this.worldProgressionManager.recordLevelCompletion(
+      this.state.worldProgress,
+      this.activeBundle.level,
+      completionInfo,
+      solvedPuzzle.objectives.filter((o) => o.completed).length,
+      solvedPuzzle.objectives.length,
+    );
+
+    const endingEvent: EndingSelectedEvent = {
+      type: 'ENDING_SELECTED',
+      metadata: this.context.metadata.next('ending'),
+      endingId,
+      levelId: this.activeBundle.level.id,
+    };
+
+    const finalEvents: readonly GameEvent[] = [
+      ...activation.events,
+      completedEvent,
+      ...progressionUpdate.events,
+      endingEvent,
+    ];
+
+    this.eventHistory.appendAll(finalEvents);
+
+    const completedLevelIds = this.state.progress.completedLevelIds.includes(
+      this.activeBundle.level.id,
+    )
+      ? [...this.state.progress.completedLevelIds]
+      : [...this.state.progress.completedLevelIds, this.activeBundle.level.id];
+
+    this.state = {
+      ...this.state,
+      screen: 'ENDING',
+      selectedEnding: endingId,
+      level: {
+        ...this.state.level,
+        objects: activation.objects,
+        puzzle: solvedPuzzle,
+      },
+      progress: {
+        ...this.state.progress,
+        completedLevelIds,
+        elapsedMs: completionInfo.elapsedMs,
+      },
+      worldProgress: progressionUpdate.worldProgress,
+      eventHistory: this.eventHistory.getEvents(),
+      completionInfo,
+    };
+
+    return {
+      state: this.getState(),
+      events: finalEvents,
+      data: completionInfo,
+    };
   }
 
   exportSaveData(): SaveProgressData {
@@ -762,9 +985,12 @@ export class TimeThiefEngine implements GameEnginePort {
     }
 
     const validated = validation.data;
-    const access = this.levelManager.checkLevelAccess(
-      validated.currentLevelId,
+    const clampedProgression = this.worldProgressionManager.clampToPlayableScope(
       validated.progression,
+    );
+    const access = this.levelManager.checkLevelAccess(
+      clampedProgression.currentLevelId,
+      clampedProgression,
     );
     if (!access.allowed) {
       return this.reject(access.rejectedReason);
@@ -778,12 +1004,12 @@ export class TimeThiefEngine implements GameEnginePort {
     this.settings = { ...validated.settings };
     this.eventHistory.clear();
 
-    const completedIds = Object.values(validated.progression.levels)
+    const completedIds = Object.values(clampedProgression.levels)
       .filter((record) => record.status === 'COMPLETED')
       .map((record) => record.levelId);
 
     const restoredProgression: WorldProgressState = {
-      ...validated.progression,
+      ...clampedProgression,
       currentWorldId: targetBundle.level.worldId,
       currentLevelId: targetBundle.level.id,
     };
@@ -857,7 +1083,8 @@ export class TimeThiefEngine implements GameEnginePort {
   setPaused(paused: boolean): LogicStepResult {
     if (
       this.state.screen === 'COMPLETED' ||
-      this.state.screen === 'WORLD_COMPLETED'
+      this.state.screen === 'WORLD_COMPLETED' ||
+      this.state.screen === 'ENDING'
     ) {
       return {
         state: this.getState(),

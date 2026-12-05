@@ -2,27 +2,56 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { WorldPosition } from '../../shared';
-import { isFiniteWorldPosition } from '../systems/stateValidation';
+import { useGameSelector, useWorld3DEvents } from '../bridge';
+import { sampleWalkableGroundHeight } from '../environment/kits/terrainHeight';
+import { getLevelVisualDef } from '../levels';
+import { getSafeTimelineEra, isFiniteWorldPosition } from '../systems/stateValidation';
 
 export interface ThirdPersonCameraProps {
   target?: [number, number, number];
   followTargetRef?: RefObject<THREE.Vector3>;
   ignoreRootRef?: RefObject<THREE.Object3D | null>;
   focusPosition?: WorldPosition | null;
+  cameraSensitivity?: number;
+  isSprintingRef?: RefObject<boolean>;
   minDistance?: number;
   maxDistance?: number;
   minPolarAngle?: number;
   maxPolarAngle?: number;
 }
 
-const DEFAULT_DISTANCE = 8.8;
-const DEFAULT_MIN_DISTANCE = 4.5;
-const DEFAULT_MAX_DISTANCE = 15;
-const DEFAULT_MIN_POLAR = Math.PI * 0.18;
-const DEFAULT_MAX_POLAR = Math.PI * 0.46;
-const FOLLOW_HEIGHT_OFFSET = 1.2;
-const OBSTRUCTION_MARGIN = 0.35;
-const MIN_PULL_IN_DISTANCE = 1.25;
+const DEFAULT_DISTANCE = 6.8;
+const DEFAULT_MIN_DISTANCE = 3.8;
+const DEFAULT_MAX_DISTANCE = 14.0;
+const DEFAULT_MIN_POLAR = Math.PI * 0.16;
+const DEFAULT_MAX_POLAR = Math.PI * 0.47;
+const FOLLOW_HEIGHT_OFFSET = 1.38;
+const SHOULDER_OFFSET = 0.52;
+const OBSTRUCTION_MARGIN = 0.45;
+const MIN_PULL_IN_DISTANCE = 1.9;
+const BASE_FOV = 50;
+const SPRINT_FOV = 56;
+
+export function clampZoomDistance(
+  currentDistance: number,
+  rawDeltaY: number,
+  deltaMode: number,
+  minDistance: number = DEFAULT_MIN_DISTANCE,
+  maxDistance: number = DEFAULT_MAX_DISTANCE,
+): number {
+  const modeMultiplier = deltaMode === 1 ? 18 : deltaMode === 2 ? 96 : 1;
+  const normalizedDelta = Number.isFinite(rawDeltaY) ? rawDeltaY * modeMultiplier : 0;
+  const clampedStep = Math.max(-0.5, Math.min(0.5, normalizedDelta * 0.0045));
+  const safeCurrent = Number.isFinite(currentDistance) ? currentDistance : DEFAULT_DISTANCE;
+  return THREE.MathUtils.clamp(safeCurrent + clampedStep, minDistance, maxDistance);
+}
+
+export function computeOrbitSensitivity(cameraSensitivity: number): number {
+  const clamped = Number.isFinite(cameraSensitivity)
+    ? Math.max(0.1, Math.min(1.5, cameraSensitivity))
+    : 0.6;
+  return 0.0025 + clamped * 0.0075;
+}
 
 function isDescendantOf(
   obj: THREE.Object3D,
@@ -42,15 +71,17 @@ function isDescendantOf(
 }
 
 /**
- * Custom third-person follow camera with pointer drag-to-orbit, wheel zoom,
- * clamped polar/distance bounds, raycast obstruction pull-in, and optional
- * smooth tutorial focus target override.
+ * GTA-inspired over-the-shoulder third-person camera with smooth damping,
+ * adjustable orbit sensitivity, dynamic sprint FOV, tutorial focus override,
+ * event-cached mesh occlusion pull-in, and analytical terrain-floor clearance.
  */
 export function ThirdPersonCamera({
   target = [0, FOLLOW_HEIGHT_OFFSET, 0],
   followTargetRef,
   ignoreRootRef,
   focusPosition = null,
+  cameraSensitivity = 0.6,
+  isSprintingRef,
   minDistance = DEFAULT_MIN_DISTANCE,
   maxDistance = DEFAULT_MAX_DISTANCE,
   minPolarAngle = DEFAULT_MIN_POLAR,
@@ -58,22 +89,77 @@ export function ThirdPersonCamera({
 }: ThirdPersonCameraProps) {
   const { camera, gl, scene } = useThree();
 
-  const yawRef = useRef(-Math.PI * 0.35);
-  const polarRef = useRef(Math.PI * 0.34);
-  const distanceRef = useRef(DEFAULT_DISTANCE);
+  const level = useGameSelector((s) => s?.level ?? null);
+  const activeEra = getSafeTimelineEra(useGameSelector((s) => s?.timeline?.activeEra));
+  const visualDef = getLevelVisualDef(level?.levelId);
+
+  const targetYawRef = useRef(-Math.PI * 0.35);
+  const targetPolarRef = useRef(Math.PI * 0.35);
+  const targetDistanceRef = useRef(DEFAULT_DISTANCE);
+
+  const smoothedYawRef = useRef(-Math.PI * 0.35);
+  const smoothedPolarRef = useRef(Math.PI * 0.35);
+  const zoomedDistanceRef = useRef(DEFAULT_DISTANCE);
+  const smoothedDistanceRef = useRef(DEFAULT_DISTANCE);
+  const smoothedShoulderRef = useRef(SHOULDER_OFFSET);
+  const smoothedFovRef = useRef(BASE_FOV);
+
   const draggingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const lastPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const sensitivityRef = useRef(cameraSensitivity);
+  sensitivityRef.current = cameraSensitivity;
 
   const smoothedPivotRef = useRef(
     new THREE.Vector3(target[0], target[1], target[2]),
   );
   const desiredPivotVec = useRef(new THREE.Vector3());
+  const shoulderPivotVec = useRef(new THREE.Vector3());
   const desiredCamVec = useRef(new THREE.Vector3());
   const rayDirVec = useRef(new THREE.Vector3());
   const raycasterRef = useRef(new THREE.Raycaster());
   const occludersRef = useRef<THREE.Mesh[]>([]);
-  const lastOccluderScanSecRef = useRef(-1);
+  const occludersDirtyRef = useRef(true);
+
+  const refreshOccluders = () => {
+    const list = occludersRef.current;
+    list.length = 0;
+    const ignoreRoot = ignoreRootRef?.current;
+    scene.traverse((obj) => {
+      if (
+        !(obj instanceof THREE.Mesh) ||
+        obj instanceof THREE.InstancedMesh ||
+        !obj.visible ||
+        obj.renderOrder < 0 ||
+        isDescendantOf(obj, ignoreRoot)
+      ) {
+        return;
+      }
+      const mat = obj.material;
+      if (
+        mat instanceof THREE.MeshBasicMaterial ||
+        mat instanceof THREE.ShaderMaterial ||
+        (mat instanceof THREE.Material && mat.transparent)
+      ) {
+        return;
+      }
+      list.push(obj);
+    });
+    occludersDirtyRef.current = false;
+  };
+
+  useEffect(() => {
+    occludersDirtyRef.current = true;
+  }, [activeEra, level?.levelId]);
+
+  useWorld3DEvents({
+    onTimelineChanged: () => {
+      occludersDirtyRef.current = true;
+    },
+    onObjectStateChanged: () => {
+      occludersDirtyRef.current = true;
+    },
+  });
 
   useEffect(() => {
     const domElement = gl.domElement;
@@ -95,9 +181,10 @@ export function ThirdPersonCamera({
       const dy = event.clientY - lastPointerRef.current.y;
       lastPointerRef.current = { x: event.clientX, y: event.clientY };
 
-      yawRef.current -= dx * 0.0065;
-      polarRef.current = THREE.MathUtils.clamp(
-        polarRef.current - dy * 0.0055,
+      const sens = computeOrbitSensitivity(sensitivityRef.current);
+      targetYawRef.current -= dx * sens;
+      targetPolarRef.current = THREE.MathUtils.clamp(
+        targetPolarRef.current - dy * sens * 0.85,
         minPolarAngle,
         maxPolarAngle,
       );
@@ -117,8 +204,10 @@ export function ThirdPersonCamera({
 
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
-      distanceRef.current = THREE.MathUtils.clamp(
-        distanceRef.current + event.deltaY * 0.008,
+      targetDistanceRef.current = clampZoomDistance(
+        targetDistanceRef.current,
+        event.deltaY,
+        event.deltaMode,
         minDistance,
         maxDistance,
       );
@@ -141,20 +230,19 @@ export function ThirdPersonCamera({
     };
   }, [gl, maxDistance, maxPolarAngle, minDistance, minPolarAngle]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    const followSmooth = 1 - Math.exp(-10 * dt);
+    const followSmooth = 1 - Math.exp(-11 * dt);
+    const orbitSmooth = 1 - Math.exp(-18 * dt);
 
-    if (isFiniteWorldPosition(focusPosition)) {
+    const hasFocusOverride = isFiniteWorldPosition(focusPosition);
+    if (hasFocusOverride) {
       desiredPivotVec.current.set(
         focusPosition.x,
         focusPosition.y + 0.9,
         focusPosition.z,
       );
-    } else if (
-      followTargetRef &&
-      isFiniteWorldPosition(followTargetRef.current)
-    ) {
+    } else if (followTargetRef && isFiniteWorldPosition(followTargetRef.current)) {
       desiredPivotVec.current.set(
         followTargetRef.current.x,
         followTargetRef.current.y + FOLLOW_HEIGHT_OFFSET,
@@ -167,79 +255,136 @@ export function ThirdPersonCamera({
     }
 
     smoothedPivotRef.current.lerp(desiredPivotVec.current, followSmooth);
-
-    const sinPolar = Math.sin(polarRef.current);
-    const cosPolar = Math.cos(polarRef.current);
-    const offsetX = distanceRef.current * sinPolar * Math.sin(yawRef.current);
-    const offsetY = distanceRef.current * cosPolar;
-    const offsetZ = distanceRef.current * sinPolar * Math.cos(yawRef.current);
-
-    desiredCamVec.current.set(
-      smoothedPivotRef.current.x + offsetX,
-      smoothedPivotRef.current.y + offsetY,
-      smoothedPivotRef.current.z + offsetZ,
+    smoothedYawRef.current = THREE.MathUtils.lerp(
+      smoothedYawRef.current,
+      targetYawRef.current,
+      orbitSmooth,
+    );
+    smoothedPolarRef.current = THREE.MathUtils.lerp(
+      smoothedPolarRef.current,
+      targetPolarRef.current,
+      orbitSmooth,
     );
 
-    // Raycast only against cached non-instanced solid meshes (~4Hz cache refresh)
-    // to avoid walking thousands of instanced terrain/tree cubes every frame.
-    rayDirVec.current
-      .subVectors(desiredCamVec.current, smoothedPivotRef.current);
-    const desiredDist = rayDirVec.current.length();
-    const ignoreRoot = ignoreRootRef?.current;
+    const targetShoulder = hasFocusOverride ? 0 : SHOULDER_OFFSET;
+    smoothedShoulderRef.current = THREE.MathUtils.lerp(
+      smoothedShoulderRef.current,
+      targetShoulder,
+      followSmooth,
+    );
 
-    if (
-      lastOccluderScanSecRef.current < 0 ||
-      clock.elapsedTime - lastOccluderScanSecRef.current > 0.25
-    ) {
-      lastOccluderScanSecRef.current = clock.elapsedTime;
-      const list = occludersRef.current;
-      list.length = 0;
-      scene.traverse((obj) => {
-        if (
-          !(obj instanceof THREE.Mesh) ||
-          obj instanceof THREE.InstancedMesh ||
-          !obj.visible ||
-          obj.renderOrder < 0 ||
-          isDescendantOf(obj, ignoreRoot)
-        ) {
-          return;
-        }
-        const mat = obj.material;
-        if (
-          mat instanceof THREE.MeshBasicMaterial ||
-          (mat instanceof THREE.Material && mat.transparent)
-        ) {
-          return;
-        }
-        list.push(obj);
-      });
+    // Over-the-shoulder right offset perpendicular to camera yaw
+    const rightX = Math.cos(smoothedYawRef.current);
+    const rightZ = -Math.sin(smoothedYawRef.current);
+    shoulderPivotVec.current.set(
+      smoothedPivotRef.current.x + rightX * smoothedShoulderRef.current,
+      smoothedPivotRef.current.y,
+      smoothedPivotRef.current.z + rightZ * smoothedShoulderRef.current,
+    );
+
+    zoomedDistanceRef.current = THREE.MathUtils.lerp(
+      zoomedDistanceRef.current,
+      targetDistanceRef.current,
+      1 - Math.exp(-10 * dt),
+    );
+    const activeZoomDist = zoomedDistanceRef.current;
+
+    const sinPolar = Math.sin(smoothedPolarRef.current);
+    const cosPolar = Math.cos(smoothedPolarRef.current);
+    const offsetX = activeZoomDist * sinPolar * Math.sin(smoothedYawRef.current);
+    const offsetY = activeZoomDist * cosPolar;
+    const offsetZ = activeZoomDist * sinPolar * Math.cos(smoothedYawRef.current);
+
+    desiredCamVec.current.set(
+      shoulderPivotVec.current.x + offsetX,
+      shoulderPivotVec.current.y + offsetY,
+      shoulderPivotVec.current.z + offsetZ,
+    );
+
+    if (occludersDirtyRef.current) {
+      refreshOccluders();
     }
 
-    let finalDistance = desiredDist;
-    if (desiredDist > 0.01 && occludersRef.current.length > 0) {
-      rayDirVec.current.divideScalar(desiredDist);
-      const raycaster = raycasterRef.current;
-      raycaster.set(smoothedPivotRef.current, rayDirVec.current);
-      raycaster.near = 0.2;
-      raycaster.far = desiredDist;
+    rayDirVec.current.subVectors(desiredCamVec.current, shoulderPivotVec.current);
+    const desiredDist = rayDirVec.current.length();
+    let unobstructedDist = desiredDist;
 
-      const hits = raycaster.intersectObjects(occludersRef.current, false);
-      for (const hit of hits) {
-        if (!hit.object.visible) {
-          continue;
+    if (desiredDist > 0.01) {
+      rayDirVec.current.divideScalar(desiredDist);
+
+      // 1. Raycast against event-cached solid meshes (no per-frame scene.traverse)
+      if (occludersRef.current.length > 0) {
+        const raycaster = raycasterRef.current;
+        raycaster.set(shoulderPivotVec.current, rayDirVec.current);
+        raycaster.near = 0.2;
+        raycaster.far = desiredDist;
+
+        const hits = raycaster.intersectObjects(occludersRef.current, false);
+        for (const hit of hits) {
+          if (!hit.object.visible) continue;
+          const pulled = Math.max(MIN_PULL_IN_DISTANCE, hit.distance - OBSTRUCTION_MARGIN);
+          if (pulled < unobstructedDist) {
+            unobstructedDist = pulled;
+          }
+          break;
         }
-        const pulled = Math.max(MIN_PULL_IN_DISTANCE, hit.distance - OBSTRUCTION_MARGIN);
-        if (pulled < finalDistance) {
-          finalDistance = pulled;
+      }
+
+      // 2. Analytical terrain clearance sampling along the camera ray
+      const samples = 6;
+      for (let i = 1; i <= samples; i += 1) {
+        const d = (unobstructedDist * i) / samples;
+        const sx = shoulderPivotVec.current.x + rayDirVec.current.x * d;
+        const sy = shoulderPivotVec.current.y + rayDirVec.current.y * d;
+        const sz = shoulderPivotVec.current.z + rayDirVec.current.z * d;
+        const groundY = sampleWalkableGroundHeight(sx, sz, level, visualDef, activeEra);
+        if (sy < groundY + 0.55) {
+          unobstructedDist = Math.max(MIN_PULL_IN_DISTANCE, d - 0.35);
+          break;
         }
-        break;
       }
     }
 
+    // Fast pull-in on occlusion, smooth spring-back when clear
+    const distRate = unobstructedDist < smoothedDistanceRef.current ? 24 : 9;
+    smoothedDistanceRef.current = THREE.MathUtils.lerp(
+      smoothedDistanceRef.current,
+      unobstructedDist,
+      1 - Math.exp(-distRate * dt),
+    );
+
     camera.position
-      .copy(smoothedPivotRef.current)
-      .addScaledVector(rayDirVec.current, finalDistance);
-    camera.lookAt(smoothedPivotRef.current);
+      .copy(shoulderPivotVec.current)
+      .addScaledVector(rayDirVec.current, smoothedDistanceRef.current);
+
+    // Clamp final camera Y safely above local ground
+    const camGroundY = sampleWalkableGroundHeight(
+      camera.position.x,
+      camera.position.z,
+      level,
+      visualDef,
+      activeEra,
+    );
+    if (camera.position.y < camGroundY + 0.45) {
+      camera.position.y = camGroundY + 0.45;
+    }
+
+    camera.lookAt(shoulderPivotVec.current);
+
+    // Dynamic sprint FOV
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const targetFov =
+        !hasFocusOverride && isSprintingRef?.current ? SPRINT_FOV : BASE_FOV;
+      if (Math.abs(smoothedFovRef.current - targetFov) > 0.02) {
+        smoothedFovRef.current = THREE.MathUtils.lerp(
+          smoothedFovRef.current,
+          targetFov,
+          1 - Math.exp(-8 * dt),
+        );
+        camera.fov = smoothedFovRef.current;
+        camera.updateProjectionMatrix();
+      }
+    }
   });
 
   return null;

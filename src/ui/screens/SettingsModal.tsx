@@ -16,11 +16,13 @@ export const DEFAULT_GAME_SETTINGS: GameSettingsData = {
 
 const KEYBIND_REFERENCE = [
   { action: 'Move', keys: 'WASD / Arrows' },
-  { action: 'Jump', keys: 'Space' },
-  { action: 'Interact', keys: 'E' },
+  { action: 'Sprint / Jump', keys: 'Shift / Space' },
+  { action: 'Camera Orbit / Zoom', keys: 'Drag / Scroll' },
+  { action: 'Extract / Transfer', keys: 'E / F' },
+  { action: 'Activate Anchor / Ending', keys: 'Enter' },
   { action: 'Shift Timeline', keys: '1 · 2 · 3' },
-  { action: 'Chrono Pulse', keys: 'Q / Tab' },
   { action: 'Pause Menu', keys: 'Esc' },
+  { action: 'Fullscreen', keys: 'F11' },
 ] as const;
 
 export interface SettingsModalProps {
@@ -45,6 +47,27 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [replayFeedback, setReplayFeedback] = useState<string | null>(null);
   const [replayIsError, setReplayIsError] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false,
+  );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const handleToggleFullscreen = () => {
+    if (typeof document === 'undefined') return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => undefined);
+    } else {
+      void document.documentElement?.requestFullscreen?.().catch(() => undefined);
+    }
+  };
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -333,6 +356,22 @@ export function SettingsModal({
                 checked={settings.highContrastUI}
                 onChange={(event) => updateSetting('highContrastUI', event.target.checked)}
               />
+            </div>
+
+            <div className="dc-settings-row">
+              <div className="dc-settings-row__info">
+                <span className="dc-settings-row__label">Fullscreen Display</span>
+                <span className="dc-settings-row__hint">
+                  Toggle borderless fullscreen viewport for cinematic play.
+                </span>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleToggleFullscreen}
+              >
+                {isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              </Button>
             </div>
 
             <div className="dc-settings-row">

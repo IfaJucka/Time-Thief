@@ -151,12 +151,11 @@ describe('Phase 3 Live Engine + Bridge + 3D Crossing + Save Integration', () => 
     expect(completedState.worldProgress.levels['forgotten-gate']?.status).toBe('UNLOCKED');
     expect(completedState.tutorial?.currentStepNumber).toBe(9);
 
-    // 9. Attempting to start Level 2 reports honest rejection without corrupting state
+    // 9. Attempting to start unlocked Level 2 launches cleanly across the live campaign bridge
     const level2Attempt = uiAdapter.startLevel('forgotten-gate', DEFAULT_CHARACTER_ID);
-    expect(level2Attempt.ok).toBe(false);
-    if (!level2Attempt.ok) {
-      expect(level2Attempt.error.code).toBe('ACTION_REJECTED');
-    }
+    expect(level2Attempt.ok).toBe(true);
+    expect(bridge.getState()?.level.levelId).toBe('forgotten-gate');
+    expect(bridge.getState()?.timeline.activeEra).toBe('PAST');
 
     // 10. Save and restore into a brand-new engine session (simulates browser refresh + Continue)
     const storage = createMemoryStorage();
